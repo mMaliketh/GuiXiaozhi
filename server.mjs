@@ -1,4 +1,5 @@
 import { createServer as createHttpServer } from 'node:http';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,10 +26,13 @@ const assets = new Map([
   ['/knowledge-manager.js', ['knowledge-manager.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-manager.css', ['knowledge-manager.css', 'text/css; charset=utf-8']],
   ['/citations.js', ['citations.js', 'text/javascript; charset=utf-8']],
+  ['/home-questions.js', ['home-questions.js', 'text/javascript; charset=utf-8']],
+  ['/knowledge-scope.js', ['knowledge-scope.js', 'text/javascript; charset=utf-8']],
   ['/citations.css', ['citations.css', 'text/css; charset=utf-8']],
   ['/activity.css', ['activity.css', 'text/css; charset=utf-8']],
   ['/school-logo.png', ['school-logo.png', 'image/png']],
   ['/studio.js', ['studio.js', 'text/javascript; charset=utf-8']],
+  ['/chat-stream.js', ['chat-stream.js', 'text/javascript; charset=utf-8']],
   ['/answer-renderer.js',['answer-renderer.js','text/javascript; charset=utf-8']],
   ['/vendor/marked.esm.js',['vendor/marked.esm.js','text/javascript; charset=utf-8']],
   ['/vendor/purify.es.mjs',['vendor/purify.es.mjs','text/javascript; charset=utf-8']],
@@ -77,7 +81,7 @@ async function readJson(req) {
 }
 
 function sendEvent(res, event) {
-  if (!res.destroyed) res.write(JSON.stringify(event) + '\n');
+  return res.destroyed || res.write(JSON.stringify(event) + '\n');
 }
 
 async function readUpload(req){
@@ -203,7 +207,29 @@ export function createServer({
         if(Array.isArray(input?.items))for(const item of input.items)knowledgeManagement.validateFolder(item?.folderId);
         return json(res,201,workspace.import(input?.items));
       }
-      if (path === '/api/run' && method === 'POST') return json(res,200,await runWorkflow(await readJson(req),controller.signal));
+      if (path === '/api/run' && method === 'POST') {
+        const input = await readJson(req);
+        const streams = (req.headers.accept || '').split(',').some(type => type.trim().toLowerCase() === 'application/x-ndjson');
+        if (!streams) return json(res,200,await runWorkflow(input,controller.signal));
+
+        res.writeHead(200, {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-store, no-transform',
+          'X-Accel-Buffering': 'no',
+        });
+        sendEvent(res, {type:'thinking'});
+        // Keep reverse proxies connected while the knowledge search and reviewers are running.
+        const heartbeat = setInterval(() => { if (!res.destroyed) res.write('\n'); }, 15000);
+        try {
+          const run = await runWorkflow(input,controller.signal,async text => {
+            if (!sendEvent(res,{type:'delta',text})) await once(res,'drain',{signal:controller.signal});
+          });
+          sendEvent(res,{type:'done',run});
+          return res.end();
+        } finally {
+          clearInterval(heartbeat);
+        }
+      }
       if (path === '/api/runs' && (method === 'GET' || method === 'DELETE')) {
         const runs = workspace.get().runs;
         if (method === 'GET' && !searchParams.size) return json(res,200,runs);

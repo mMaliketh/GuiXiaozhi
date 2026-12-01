@@ -27,7 +27,7 @@ export function openWebsiteImport(ui) {
   let controlsLocked = false;
   let lastState;
   const metadataFields = stack(
-    field('资料分类',metadata,'category',{options:categoryNames}),ui.folderField?.(metadata),knowledgeScopeFields(metadata),
+    field('资料分类',metadata,'category',{options:categoryNames}),ui.folderField?.(metadata),knowledgeScopeFields(metadata,{requireSelection:true}),
     grid(field('生效日期（选填）',metadata,'validFrom',{type:'date'}),field('失效日期（选填）',metadata,'validTo',{type:'date'}))
   );
   const editable = entry => entry.status === 'ready';

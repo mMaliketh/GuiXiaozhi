@@ -5,6 +5,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from '../server.mjs';
 import {isPublicQuestion,webQuery,webSources} from '../lib/web-search.mjs';
+test('asking to register for a campus career competition uses campus knowledge',()=>{
+ assert.equal(isPublicQuestion('大学生职业规划大赛院赛怎么报名？'),false);
+ assert.equal(isPublicQuestion('职业规划如何入门？'),true);
+});
 async function setup(t,{failure=false,empty=false}={}){
  const dir=await mkdtemp(join(tmpdir(),'student-web-')),calls=[];
  const server=createServer({dataFile:join(dir,'agents.json'),env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:async(url,{body})=>{

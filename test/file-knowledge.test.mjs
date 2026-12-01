@@ -30,8 +30,8 @@ test('local file upload indexes a draft, publishes it by scope and preserves the
   assert.equal(upload.status,201);
   const {document:{id}} = await upload.json();
   const document = documents+'/'+id;
-  const run = async college => {
-    const response = await request('/api/run','POST',{agentId:'counselor',question:'学业奖学金申请需要交哪些材料？',profile:{college}});
+  const run = async (college,identity={}) => {
+    const response = await request('/api/run','POST',{agentId:'counselor',question:'学业奖学金申请需要交哪些材料？',profile:{college,...identity}});
     assert.equal(response.status,200);
     return await response.json();
   };
@@ -61,6 +61,11 @@ test('local file upload indexes a draft, publishes it by scope and preserves the
   const downloadable = await run('计算机学院');
   assert(downloadable.sources.some(item => item.documentId === id && item.fileUrl === document+'/download'));
   assert.equal((await run('其他学院')).sources.length,0);
+  assert.equal((await request(document,'PUT',{educationLevels:['master','doctor']})).status,200);
+  assert.equal((await run('计算机学院',{scopeMode:'school',educationLevel:'master'})).sources.length,0);
+  assert.equal((await run('计算机学院',{scopeMode:'college',educationLevel:'undergraduate'})).sources.length,0);
+  assert.ok((await run('计算机学院',{scopeMode:'college',educationLevel:'doctor'})).sources.some(source=>source.documentId===id));
+  assert.equal((await request(document,'PUT',{educationLevels:[]})).status,200);
   assert.equal((await request(document,'PUT',{validTo:'2020-01-01'})).status,200);
   const expired = await run('计算机学院');
   assert(expired.sources.some(item => item.documentId === id && item.historical));

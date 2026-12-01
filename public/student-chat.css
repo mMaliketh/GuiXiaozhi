@@ -270,8 +270,39 @@
   justify-content: flex-end;
   min-width: 0;
   max-width: min(45%, 330px);
-  margin-left: auto;
   color: #335c80;
+}
+
+.chat-toolbar .chat-education {
+  flex: none;
+  width: auto;
+  margin-left: auto;
+  min-height: 36px;
+  padding: 3px 6px;
+  border: 1px solid #dbe6ef;
+  border-radius: 7px;
+  background: #fff;
+  color: #335c80;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.knowledge-audience {
+  min-width: 0;
+  padding: 0;
+  border: none;
+}
+
+.knowledge-audience legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.knowledge-audience-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
 }
 
 .chat-network {
@@ -712,6 +743,12 @@
   .chat-network {
     gap: 4px;
     font-size: 10px;
+  }
+
+  .chat-toolbar .chat-education {
+    min-height: 36px;
+    padding: 3px;
+    font-size: 11px;
   }
 
   .chat-frame .composer-wrap {

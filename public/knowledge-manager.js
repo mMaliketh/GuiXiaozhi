@@ -1,4 +1,5 @@
-const filters = {folder:'all',level:'',query:'',category:'',status:'',validity:'',college:'',major:'',kind:''};
+import {educationLabels} from './knowledge-scope.js';
+const filters = {folder:'all',level:'',education:'',query:'',category:'',status:'',validity:'',college:'',major:'',kind:''};
 const levels = {school:'校级',college:'院级',major:'专业'};
 const pageSize = 50;
 
@@ -30,6 +31,7 @@ export function renderKnowledgeManager(ui) {
     const query=filters.query.trim().toLowerCase();
     return (ignore==='folder'||filters.folder==='all'||filters.folder==='none'&&!item.folderId||descendants(filters.folder).has(item.folderId)) &&
       (ignore==='level'||!filters.level||level(item)===filters.level) &&
+      (!filters.education || (filters.education === 'unrestricted' ? !item.educationLevels?.length : item.educationLevels?.includes(filters.education))) &&
       (!filters.category||item.category===filters.category) &&
       (!filters.status||status(item)===filters.status) &&
       (!filters.validity||validity(item)===filters.validity) &&
@@ -302,6 +304,7 @@ export function renderKnowledgeManager(ui) {
     const colleges=[...new Set(data.documents.map(item=>item.college).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
     const majors=[...new Set(data.documents.filter(item=>!filters.college||item.college===filters.college).map(item=>item.major).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
     filterFields.append(
+      field('培养层次标签',filters,'education',{options:[['','全部资料'],['unrestricted','未限定培养层次'],...Object.entries(educationLabels)],change:changed('education')}),
       field('业务分类',filters,'category',{options:[['','全部分类'],...categoryNames],change:changed('category')}),
       field('发布状态',filters,'status',{options:[['','全部状态'],['published','已发布'],['draft','待发布'],['processing','处理中'],['failed','处理失败']],change:changed('status')}),
       field('有效期状态',filters,'validity',{options:[['','全部有效期'],['current','生效中'],['expired','已失效'],['permanent','长期有效'],['upcoming','未生效']],change:changed('validity')}),
@@ -311,7 +314,7 @@ export function renderKnowledgeManager(ui) {
     );
     for(const control of filterFields.querySelectorAll('select'))control.disabled=busy;
     const reset=button('清除筛选',()=>{
-      Object.assign(filters,{folder:'all',level:'',query:'',category:'',status:'',validity:'',college:'',major:'',kind:''});
+      Object.assign(filters,{folder:'all',level:'',education:'',query:'',category:'',status:'',validity:'',college:'',major:'',kind:''});
       selected.clear();pageIndex=0;batchResult=null;render();
     },'subtle small');
     reset.disabled=busy;

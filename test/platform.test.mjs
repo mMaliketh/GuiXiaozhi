@@ -45,6 +45,86 @@ async function events(response) {
   return (await response.text()).trim().split('\n').map(line => JSON.parse(line));
 }
 
+test('student chat negotiates streamed progress and preserves the completed run for history',async t=>{
+  const start=await fixture(t);
+  const request=await start();
+  const input={agentId:'counselor',question:'你好',profile:{}};
+  const reply=await request('/api/run','POST',input,{Accept:'application/x-ndjson'});
+  const packets=await events(reply);
+  assert.equal(reply.headers.get('x-accel-buffering'),'no');
+  assert.deepEqual(packets[0],{type:'thinking'});
+  assert.equal(packets.at(-1).type,'done');
+  const {run}=packets.at(-1);
+  assert.ok(run.answer.length>0);
+  const stored=await (await request('/api/runs')).json();
+  assert.equal(stored.find(item=>item.id===run.id).answer,run.answer);
+  const plain=await request('/api/run','POST',input);
+  assert.match(plain.headers.get('content-type'),/^application\/json/);
+  assert.equal((await plain.json()).answer,run.answer);
+});
+
+test('a student chat that fails after streaming begins reports a terminal error',async t=>{
+  const start=await fixture(t);
+  const request=await start();
+  const response=await request('/api/run','POST',{agentId:'missing',question:'你好'},{Accept:'application/x-ndjson'});
+  const packets=await events(response);
+  assert.deepEqual(packets.map(packet=>packet.type),['thinking','error']);
+  assert.match(packets.at(-1).message,/智能体/);
+});
+
+test('student chat delivers the first visible words while the model is still generating',async t=>{
+  let finish;
+  let watchdog;
+  let hadToRelease=false;
+  const start=await fixture(t,{
+    env:{DEEPSEEK_API_KEY:'test-key'},
+    upstreamFetch:async()=>{
+      const encoder=new TextEncoder();
+      const body=new ReadableStream({
+        start(stream) {
+          function emit(choice) {
+            stream.enqueue(encoder.encode('data: '+JSON.stringify({choices:[choice]})+'\n\n'));
+          }
+          emit({delta:{reasoning_content:'内部草稿'}});
+          emit({delta:{content:'第一句。'}});
+          finish=()=>{
+            clearTimeout(watchdog);
+            emit({delta:{content:'第二句。'},finish_reason:'stop'});
+            stream.enqueue(encoder.encode('data: [DONE]\n\n'));
+            stream.close();
+            finish=null;
+          };
+          watchdog=setTimeout(()=>{hadToRelease=true;finish();},4500);
+        },
+      });
+      return new Response(body,{headers:{'Content-Type':'text/event-stream'}});
+    },
+  });
+  const request=await start();
+  const [stored]=await (await request('/api/agents')).json();
+  assert.equal((await request('/api/agents/'+stored.id,'PUT',{...stored,provider:'deepseek'})).status,200);
+  const reply=await request('/api/run','POST',{agentId:stored.id,question:'你好',profile:{}},{Accept:'application/x-ndjson'});
+  let buffer='';
+  const packets=[];
+  try {
+    for await (const part of reply.body.pipeThrough(new TextDecoderStream())) {
+      const lines=(buffer+part).split('\n');
+      buffer=lines.pop();
+      for (const line of lines.filter(Boolean)) {
+        const event=JSON.parse(line);
+        packets.push(event);
+        if (event.type==='delta' && finish) finish();
+      }
+    }
+  } finally {
+    finish?.();
+  }
+  assert.equal(hadToRelease,false,'the server buffered the first words until generation finished');
+  assert.equal(packets[0].type,'thinking');
+  assert.deepEqual(packets.filter(e=>e.type==='delta').map(e=>e.text),['第一句。','第二句。']);
+  assert.equal(packets.at(-1).run.answer,'第一句。第二句。');
+});
+
 test('saved and edited agents survive a restart, and can be deleted', async t => {
   const start = await fixture(t);
   const request = await start();

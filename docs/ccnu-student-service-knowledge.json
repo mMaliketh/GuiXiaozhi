@@ -1,0 +1,47 @@
+[
+  {
+    "title": "本科生个人课表查询（智慧教务）",
+    "category": "办事流程",
+    "source": "https://jwc.ccnu.edu.cn/info/1102/29101.htm",
+    "educationLevels": [
+      "undergraduate"
+    ],
+    "content": "华中师范大学本科生查看本人的课程表，可以在电脑打开学校信息门户 https://one.ccnu.edu.cn/ ，用本人账号登录，搜索“智慧教务”，进入教务系统查看个人课表。另一条入口是打开本科生院 https://jwc.ccnu.edu.cn/ ，点“学在华大”进入教务系统。学校提醒学生选课结束后在教务系统核对课表，按个人课表上课。",
+    "school": "华中师范大学",
+    "scopeLevel": "school",
+    "enabled": true
+  },
+  {
+    "title": "研究生个人课表查询（研究生网上事务大厅）",
+    "category": "办事流程",
+    "source": "https://gs.ccnu.edu.cn/",
+    "educationLevels": [
+      "master",
+      "doctor"
+    ],
+    "content": "硕士、博士研究生查本人的课程表，可打开研究生院首页 https://gs.ccnu.edu.cn/ ，在“研究生网上事务大厅”点击“课表查询（学生端）”，进入研究生教育综合平台，登录后查看个人课表。学校也提供校园统一身份认证入口 https://grd.ccnu.edu.cn/yjsxt/qblogin ，在研究生管理系统里可以查询课表、课程成绩和学分。统一身份认证路径见研究生院通知 https://gs.ccnu.edu.cn/info/1036/6663.htm 。",
+    "school": "华中师范大学",
+    "scopeLevel": "school",
+    "enabled": true
+  },
+  {
+    "title": "华中师范大学校历与学期安排查询",
+    "category": "常见问题",
+    "source": "https://xxb.ccnu.edu.cn/xl.htm",
+    "educationLevels": [],
+    "content": "学校办公室网站的“校历”栏目公开学年度校历。要看学校校历、学期安排或核对开学和放假安排，打开 https://xxb.ccnu.edu.cn/xl.htm ，核对页面标题中的学年度。2026年5月21日学校办公室发布了2026—2027学年度校历，有两张学期安排图，页面底部提供当学年度校历PDF附件。历年校历也可到本科生院“华大校历”列表按学年查找：https://jwc.ccnu.edu.cn/index/hdxl.htm 。",
+    "school": "华中师范大学",
+    "scopeLevel": "school",
+    "enabled": true
+  },
+  {
+    "title": "学信网学籍、学历在线验证报告和学历证书电子注册备案表",
+    "category": "办事流程",
+    "source": "https://www.chsi.com.cn/xlcx/rhsq.jsp",
+    "educationLevels": [],
+    "content": "需要证明本人学籍或学历时，登录学信网的“学信档案”，进入“在线验证报告”。核验在读学籍使用《教育部学籍在线验证报告》；核验已注册的高等教育学历使用《教育部学历证书电子注册备案表》。按接收单位要求选择相应报告。学信网官方申请说明：https://www.chsi.com.cn/xlcx/rhsq.jsp 。",
+    "school": "华中师范大学",
+    "scopeLevel": "school",
+    "enabled": true
+  }
+]

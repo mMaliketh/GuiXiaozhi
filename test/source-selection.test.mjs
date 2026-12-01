@@ -2,6 +2,62 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {selectSources} from '../lib/source-selection.mjs';
 import {webSources} from '../lib/web-search.mjs';
+import {retrieveKnowledge} from '../lib/workspace.mjs';
+
+test('a passing mention of education level in a competition notice is not evidence about an academic record form',()=>{
+  const contest={id:'contest',title:'关于举办大学生职业规划大赛院赛的通知',engine:'lancedb',score:0.467,
+    excerpt:'就业赛道面向已获得本科学历的学生。请在报名系统填写信息，并提交获奖证明。'};
+  assert.deepEqual(selectSources([contest],'学校的学历表'),[]);
+  const guide={id:'form',title:'校务服务办事指南',score:0.42,excerpt:'如需学历证明，请登录学信档案查询。'};
+  assert.deepEqual(selectSources([contest,guide],'学历证明在哪里看').map(i=>i.id),['form']);
+  const other={id:'aid',title:'困难学生认定通知',score:0.55,excerpt:'提交个人信息及困难家庭的相关证明。'};
+  const chsi={id:'chsi',title:'学信网学历注册备案表',score:0.7,excerpt:'登录学信网学信档案申请个人学历证明。'};
+  assert.deepEqual(selectSources([contest,other,chsi],'个人学历证明和学信网学历信息在哪里查？').map(i=>i.id),['chsi']);
+});
+
+test('where-to-look wording does not supply a topic match for a different student document',()=>{
+  const wrong={id:'contest',title:'竞赛获奖名单在哪里看',engine:'lancedb',score:0.46,excerpt:'获奖名单在网页公示。'};
+  const guide={id:'library',title:'学校服务指南',score:0.44,excerpt:'登录后可以查询个人借阅证的状态。'};
+  assert.deepEqual(selectSources([wrong,guide],'借阅证在哪里看').map(i=>i.id),['library']);
+});
+
+test('sharing the word 学生 in titles does not pull a competition notice into a student ID question',()=>{
+  const contest={id:'contest',title:'全国大学生职业规划大赛院赛',score:0.48,excerpt:'参赛学生须在截止日期前报名。'};
+  const idGuide={id:'guide',title:'学生证补办指南',score:0.56,excerpt:'学生证补办可以在门户申请。'};
+  assert.deepEqual(selectSources([contest],'学生证在哪里补办'),[]);
+  assert.deepEqual(selectSources([contest,idGuide],'学生证在哪里补办').map(i=>i.id),['guide']);
+});
+
+test('an independent question about the campus clinic does not cite unrelated procedures',()=>{
+  const question='去校医院看病什么流程？';
+  const candidates=[
+    {id:'contest',title:'职业规划大赛通知',engine:'lancedb',score:0.456,excerpt:'院赛流程包括材料审核和现场比赛。'},
+    {id:'award',title:'国家奖学金评选方案',engine:'lancedb',score:0.447,excerpt:'本次评选流程为个人申请、学部审核。'},
+    {id:'leave',title:'学生请假指南',score:0.2,excerpt:'病假超过三天须提供医院诊断证明。'},
+  ];
+  assert.deepEqual(selectSources(candidates,question),[]);
+  const clinic={id:'guide',title:'医务室门诊指南',score:0.5,excerpt:'携证到导诊台登记，候诊后由医生接诊。'};
+  assert.deepEqual(selectSources([...candidates,clinic],question).map(source=>source.id),['guide']);
+  const items=[...candidates,clinic].map(source=>({...source,enabled:true,category:'办事流程',content:source.excerpt}));
+  const results=retrieveKnowledge(items,question,{}, {topK:5,threshold:0.08});
+  assert.deepEqual(selectSources(results,question).map(source=>source.id),['guide']);
+});
+
+test('generic application language cannot turn an unrelated award or dorm notice into library evidence',()=>{
+  const materials=[
+    {id:'dorm',title:'学生宿舍管理办法',score:0.55,excerpt:'办理申请需要填写申请表并提交材料。'},
+    {id:'library',title:'图书借阅须知',score:0.4,excerpt:'在图书馆的个人账号中完成续借。'},
+  ];
+  assert.deepEqual(selectSources(materials,'在学校，图书续借的申请流程和材料是什么？').map(source=>source.id),['library']);
+});
+
+test('the student audience alone does not connect a new question to a previous award or contest topic',()=>{
+  const sources=[
+    {id:'award',title:'本科生国家奖学金评选办法',score:0.65,excerpt:'本科生可以申请本奖项。'},
+    {id:'holiday',title:'学生假期管理',score:0.4,excerpt:'放假后留校须先通过智慧学工报备。'},
+  ];
+  assert.deepEqual(selectSources(sources,'本科生放假想要留校怎么报备？').map(item=>item.id),['holiday']);
+});
 
 test('multiple chunks from one file become one document without losing table and page evidence',()=>{
   const fragments=[

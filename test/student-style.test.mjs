@@ -22,7 +22,11 @@ test('three-role requests receive student-facing instructions while tables remai
   const [agent]=await req('agents');await req('agents/'+agent.id,'PUT',{...agent,provider:'deepseek'});
   await req('knowledge','POST',{title:'合成奖学金示例',category:'办事流程',content:'奖学金一年级按录取成绩，其他年级按学业科研等方面评定。',enabled:true});
   const run=await req('run','POST',{agentId:agent.id,question:'奖学金按年级如何评定？',profile:{}});
-  assert.equal(calls.length,3);for(const c of calls)assert.match(c.messages[0].content,/【面向学生的答复规范】/);
+  assert.equal(calls.length,3);
+  for(const c of calls){
+    assert.match(c.messages[0].content,/【面向学生的答复规范】/);
+    assert.match(c.messages[0].content,/仅有词语重合/);
+  }
   assert.match(calls[2].messages[0].content,/人工咨询建议最多一次/);assert.equal(run.answer,answer);
   const history=await req('runs');assert.equal(history[0].answer,answer);
   for(const asset of ['/answer-renderer.js','/vendor/marked.esm.js','/vendor/purify.es.mjs']){const response=await fetch(base+asset);assert.equal(response.status,200);assert.match(response.headers.get('Content-Type'),/javascript/);}

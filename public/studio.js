@@ -1,8 +1,11 @@
 import {renderAnswer} from './answer-renderer.js';
+import {readChatRun, createAnswerReveal, studentReplyPresentation} from './chat-stream.js';
 import {activityDates,datePresets,distributionChart,trendChart} from './activity.js';
 import {openWebsiteImport} from './website-import.js';
 import {renderKnowledgeManager} from './knowledge-manager.js';
 import {groupSources} from './citations.js';
+import {eligibleHomeMaterials, homeQuestionLabels} from './home-questions.js';
+import {educationLabels, matchesKnowledgeScope} from './knowledge-scope.js';
 const $ = id => document.getElementById(id);
 const app = $('app');
 const dialog = $('dialog');
@@ -23,7 +26,9 @@ let view = 'chat';
 let agentDraft, agentBaseline;
 let agentSaving = false;
 let flowId, nodeId, flowDrafts = new Map();
-let profile = { school: '', college: '', major: '', grade: '', studentId: '' };
+let profile = { school:'', college:'', major:'', grade:'', studentId:'', educationLevel:'', scopeMode:'' };
+const scopeModes = {'':'按所填范围匹配', school:'仅校级', college:'本学部＋校级'};
+const educationPreference = 'guixiaozhi.student.educationLevel';
 let turns = [], sessionId = '', running = false, runController;
 let chatDraft='';
 const sessionDrafts = new Map();
@@ -157,7 +162,19 @@ function refreshButton() {
 function empty(title, description, control) {
   return add(el('div', 'empty'), el('div', 'panel-icon', '◇'), el('h3', '', title), el('p', '', description), control);
 }
-function scopeText(value) { return ['school', 'college', 'major', 'grade'].map(k => value?.[k]).filter(Boolean).join(' / ') || '所有学校、学院与专业'; }
+function scopeText(value, includeEducation = true) {
+  const parts = ['school','college','major','grade'].map(key => value?.[key]).filter(Boolean);
+  if (value?.scopeMode && scopeModes[value.scopeMode]) parts.push(scopeModes[value.scopeMode]);
+  if (includeEducation && educationLabels[value?.educationLevel]) parts.push(educationLabels[value.educationLevel]);
+  return parts.join(' / ') || '所有学校、学院与专业';
+}
+function applyWorkspaceProfile(settings) {
+  for (const key of ['school','college','major','grade','scopeMode','educationLevel']) profile[key] = settings[key] || '';
+  try {
+    const remembered = localStorage.getItem(educationPreference);
+    if (remembered === '' || Object.hasOwn(educationLabels, remembered)) profile.educationLevel = remembered;
+  } catch {}
+}
 function dateText(value) { if (!value) return '—'; const time = new Date(value); return Number.isNaN(time.getTime()) ? value : time.toLocaleString('zh-CN', { hour12: false }); }
 function providerName(id) { return id === 'inherit' ? '跟随主智能体' : state.providers.find(p => p.id === id)?.name || id; }
 function providerOptions(inherit = false) { return [...(inherit ? [['inherit', '跟随主智能体']] : []), ...state.providers.map(p => [p.id, p.name])]; }
@@ -268,7 +285,7 @@ async function reloadData() {
     if (!selected) throw new Error('找不到辅导员智能体，请重启工作台后重试。');
     agentDraft = { ...defaults, ...clone(selected) };
     agentBaseline = JSON.stringify(agentDraft);
-    for (const key of ['school', 'college', 'major', 'grade']) profile[key] = workspace.settings[key] || '';
+    applyWorkspaceProfile(workspace.settings);
   }
   if (!flowId || !workspace.workflows.some(w => w.id === flowId)) flowId = workspace.workflows[0]?.id;
   $('connection-state').textContent = '本地服务已连接';
@@ -480,7 +497,7 @@ function openChatSearch() {
 }
 
 async function openChatHistory(id,match) {
-  if (running || historySelection) return;
+  if (historySelection || (running && id === sessionId)) return;
   const params = historyQuery();
   const history = chatHistory;
   const controller = new AbortController();
@@ -492,6 +509,7 @@ async function openChatHistory(id,match) {
     const records = await api('runs?' + params,'GET',undefined,controller.signal);
     if (controller.signal.aborted) return;
     historySelection = undefined;
+    leaveActiveRun();
     saveChatDraft();
     sessionId = id;
     chatDraft = sessionDrafts.get(draftKey()) || '';
@@ -569,7 +587,7 @@ function renderChatHistory() {
     const entry = button('',() => openChatHistory(item.sessionId),'chat-history-item' + (selected ? ' is-selected' : ''));
     entry.dataset.sessionId = item.sessionId;
     entry.title = item.title + '\n最近更新 ' + dateText(item.updatedAt);
-    entry.setAttribute('aria-disabled',String(running || Boolean(historySelection)));
+    entry.setAttribute('aria-disabled',String(Boolean(historySelection) || (running && selected)));
     if (selected) entry.setAttribute('aria-current','true');
     entry.append(el('span','chat-history-title',item.title));
     const more = button('⋯',null,'subtle small chat-history-more');
@@ -706,27 +724,53 @@ function renderStudio() {
 function editSettings() {
   const value = clone(state.workspace.settings);
   value.webSearchEnabled=Boolean(value.webSearchEnabled);
-  formDialog('工作空间设置', stack(scopeFields(value), check('允许联网搜索公开资料',value,'webSearchEnabled'),small('复用已保存的 DeepSeek 密钥；按需搜索并附来源。搜索会产生少量接口费用；不将学生范围、档案或知识库正文作为搜索词发送。'), grid(field('专业学生总数', value, 'cohortSize', { type: 'number', min: 1, max: 100000, required: true, help: '用于计算提问覆盖率，默认可填写 60。' }), field('人工联系信息', value, 'humanContact', { maxLength: 500, placeholder: '待提供：办公地点、联系方式或值班安排' })), field('无资料时的回答', value, 'fallbackMessage', { rows: 3, maxLength: 1000, help: '资料不足时使用；请避免填入未核实的电话或流程。' })), async () => {
+  const defaultEducation = field('默认培养层次',value,'educationLevel',{options:[['','未选择'],...Object.entries(educationLabels)],help:'学生首次访问时使用，可在问答页自行切换。'});
+  formDialog('工作空间设置', stack(scopeFields(value), defaultEducation, check('允许联网搜索公开资料',value,'webSearchEnabled'),small('复用已保存的 DeepSeek 密钥；按需搜索并附来源。搜索会产生少量接口费用；不将学生范围、档案或知识库正文作为搜索词发送。'), grid(field('专业学生总数', value, 'cohortSize', { type: 'number', min: 1, max: 100000, required: true, help: '用于计算提问覆盖率，默认可填写 60。' }), field('人工联系信息', value, 'humanContact', { maxLength: 500, placeholder: '待提供：办公地点、联系方式或值班安排' })), field('无资料时的回答', value, 'fallbackMessage', { rows: 3, maxLength: 1000, help: '资料不足时使用；请避免填入未核实的电话或流程。' })), async () => {
+    const previous = state.workspace.settings;
     state.workspace.settings = await api('settings', 'PUT', value);
-    if (!sessionId && !running) {
-      for (const key of ['school', 'college', 'major', 'grade']) profile[key] = state.workspace.settings[key] || '';
-    } else profileSettingsPending = true;
-    toast(sessionId ? '设置已保存。当前会话保留原范围；新建会话后使用新范围。' : '工作空间设置已保存，提问范围已同步。'); render();
+    const defaultsChanged = ['school','college','major','grade','scopeMode','educationLevel'].some(key =>
+      (previous[key] || '') !== (state.workspace.settings[key] || ''));
+    if (defaultsChanged) {
+      if (!sessionId && !running) applyWorkspaceProfile(state.workspace.settings);
+      else profileSettingsPending = true;
+    }
+    toast(profileSettingsPending ? '设置已保存。新建会话后使用新的默认范围。' : '工作空间设置已保存。'); render();
   });
 }
 function scopeFields(value) {
-  return grid(field('学校', value, 'school', { maxLength: 100, placeholder: '留空表示未限定' }), field('学院', value, 'college', { maxLength: 100, placeholder: '留空表示未限定' }), field('专业', value, 'major', { maxLength: 100, placeholder: '留空表示未限定' }), field('年级', value, 'grade', { maxLength: 50, placeholder: '例如：2026 级' }));
+  value.scopeMode ||= '';
+  const college = field('学院 / 学部', value, 'college', { maxLength:100, placeholder:'例如：人工智能教育学部' });
+  const major = field('专业', value, 'major', { maxLength:100 });
+  function syncFields() {
+    const schoolOnly = value.scopeMode === 'school';
+    if (schoolOnly) {
+      value.college = college.inputNode.value = '';
+      value.major = major.inputNode.value = '';
+    }
+    college.inputNode.required = value.scopeMode === 'college';
+    college.inputNode.disabled = major.inputNode.disabled = schoolOnly;
+    college.hidden = major.hidden = schoolOnly;
+  }
+  const mode = field('咨询范围', value, 'scopeMode', {options:Object.entries(scopeModes), change:syncFields});
+  syncFields();
+  return grid(mode, field('学校', value, 'school', { maxLength:100, placeholder:'例如：华中师范大学' }), college, major,
+    field('年级', value, 'grade', { maxLength:50, placeholder:'例如：2026 级' }));
 }
-function previewKnowledgeStatus(){
+function availableQuestionScopes(){
   const records=[...state.workspace.knowledge.filter(d=>d.enabled),...(state.fileKnowledge?.publishedScopes||[])];
   const date=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
   const active=records.filter(d=>(!d.validFrom||d.validFrom<=date)&&(!d.validTo||d.validTo>=date));
   const keys=['school','college','major','grade'];
-  const eligible=active.filter(d=>keys.every(k=>!d[k]||d[k]===profile[k]));
-  const candidates=active.filter(d=>keys.every(k=>!d[k]||!profile[k]||d[k]===profile[k]));
-  const missing=eligible.length?[]:keys.filter(k=>!profile[k]&&candidates.some(d=>d[k]));
-  const options=[...new Map(candidates.map(d=>{const scope=Object.fromEntries(keys.map(k=>[k,d[k]||'']));return [JSON.stringify(scope),scope];})).values()].filter(d=>keys.some(k=>d[k])).slice(0,5);
-  return {total:records.length,eligible:eligible.length,missing,options};
+  const options = new Map();
+  for (const item of active) {
+    const scope = Object.fromEntries(keys.map(key => [key,item[key] || '']));
+    if (!keys.some(key => scope[key])) continue;
+    scope.scopeMode = scope.major ? '' : scope.college ? 'college' : 'school';
+    if (!matchesKnowledgeScope(item, {...profile,...scope})) continue;
+    options.set(JSON.stringify(scope),scope);
+    if (options.size === 5) break;
+  }
+  return [...options.values()];
 }
 function chooseQuestionScope(scope){
   if(running)return;
@@ -735,6 +779,7 @@ function chooseQuestionScope(scope){
 }
 function changeChatScope(scope) {
   cancelHistorySelection();
+  leaveActiveRun();
   saveChatDraft();
   Object.assign(profile,scope);
   turns = [];
@@ -744,15 +789,15 @@ function changeChatScope(scope) {
 }
 function editQuestionScope(){
   if(running)return;
-  const draft=clone(profile),knowledge=previewKnowledgeStatus();
-  const options=actions(...knowledge.options.map(scope=>button('使用“'+Object.values(scope).filter(Boolean).join(' / ')+'”范围',()=>{dialog.close();chooseQuestionScope(scope);},'secondary small')));
-  formDialog('设置咨询范围',stack(note('咨询本校规定时，按学校、学院和专业匹配资料。公开知识和联网查询可以直接提问，无需填写。'),options,scopeFields(draft),field('匿名学生标识',draft,'studentId',{maxLength:80,placeholder:'选填，无需填写真实姓名'}),small('更改范围会开启新会话。切回原咨询范围和学生标识即可继续原会话。')),async()=>{
+  const draft=clone(profile);
+  const options=actions(...availableQuestionScopes().map(scope=>button('使用“'+scopeText(scope)+'”范围',()=>{dialog.close();chooseQuestionScope(scope);},'secondary small')));
+  formDialog('设置咨询范围',stack(note('选择“仅校级”可查看学校统一规定。选择“本学部＋校级”可同时查看所填学部的实施细则。'),options,scopeFields(draft),field('匿名学生标识',draft,'studentId',{maxLength:80,placeholder:'选填，无需填写真实姓名'}),small('更改范围会开启新会话。切回原咨询范围和学生标识即可继续原会话。')),async()=>{
     for (const key of Object.keys(draft)) draft[key] = draft[key].trim();
     if(JSON.stringify(draft)!==JSON.stringify(profile)){changeChatScope(draft);renderPreview();}
   },'应用范围');
 }
 function startNewChat() {
-  if (running) return;
+  leaveActiveRun();
   cancelHistorySelection();
   mobileHistoryOpen = false;
   if (sessionId) saveChatDraft();
@@ -760,11 +805,17 @@ function startNewChat() {
   sessionId = '';
   chatDraft = '';
   if (profileSettingsPending) {
-    for (const key of ['school','college','major','grade']) profile[key] = state.workspace.settings[key] || '';
+    applyWorkspaceProfile(state.workspace.settings);
     profileSettingsPending = false;
   }
   saveChatDraft();
   renderPreview({focusInput:true});
+}
+
+function leaveActiveRun() {
+  runController?.abort();
+  runController = undefined;
+  running = false;
 }
 
 function chatMessage(turn, agentName) {
@@ -775,29 +826,36 @@ function chatMessage(turn, agentName) {
   }
   item.append(el('span','message-label',turn.role === 'user' ? '我' : agentName));
   if (turn.pending) {
+    if (turn.content) {
+      item.append(renderAnswer(turn.content,'message-text chat-streaming'));
+      return item;
+    }
     const indicator = add(el('span','chat-pending-dots'),el('i'),el('i'),el('i'));
     indicator.setAttribute('aria-hidden','true');
-    const status = add(el('div','message-text chat-pending-status'),indicator,el('span','',turn.content));
+    const status = add(el('div','message-text chat-pending-status'),indicator,el('span','','正在思考'));
     status.setAttribute('role','status');
     item.append(status);
     return item;
   }
-  item.append(turn.role === 'assistant' ? renderAnswer(turn.content,'message-text',turn.run?.sources || []) : el('div','message-text',turn.content));
+  const display = turn.run && studentReplyPresentation(turn.run);
+  const body = display ? (display.body || '本次问答未生成回复。') : turn.content;
+  item.append(turn.role === 'assistant' ? renderAnswer(body,'message-text',turn.run?.sources || []) : el('div','message-text',body));
+  if (turn.notice) item.append(small(turn.notice));
   if (!turn.run) return item;
   const run = turn.run;
   const sources = run.sources || [];
   const meta = actions(
-    run.modelCalls === 0 && badge('资料提示 · 未调用模型','neutral'),
+    display.statusLabel && badge(display.statusLabel,'neutral'),
     run.route === 'web' && badge('已联网 · ' + sources.length + ' 条来源'),
     run.webSearch?.status === 'error' && badge('联网暂不可用','warn'),
     run.webSearch?.status === 'empty' && badge('联网未找到匹配来源','neutral'),
-    run.route === 'clarify' && button('补充咨询范围',editQuestionScope,'subtle small'),
+    display.showScopeAction && button('补充咨询范围',editQuestionScope,'subtle small'),
     run.needsHuman && badge('待人工跟进','warn'),
   );
   let copyTimer;
   const copy = button('',() => task(copy,async () => {
     if (!navigator.clipboard) throw new Error('当前浏览器无法访问剪贴板。');
-    await navigator.clipboard.writeText(turn.content);
+    await navigator.clipboard.writeText(body);
     copy.replaceChildren(appIcon('check'));
     copy.classList.add('is-copied');
     copy.setAttribute('aria-label','已复制回答');
@@ -834,7 +892,7 @@ function chatMessage(turn, agentName) {
     const groups=groupSources(sources,turn.content);
     const referenced=groups.filter(group=>group.referenced);
     const visible=referenced.length?referenced:groups;
-    item.append(details((referenced.length?'本次引用 · ':'相关资料 · ')+visible.length+' 个来源',sourcesView(sources,run.route,turn.content),'chat-sources'));
+    item.append(details((referenced.length?'本次引用 · ':'相关资料 · ')+visible.length+' 个来源',sourcesView(run),'chat-sources'));
   }
   return item;
 }
@@ -856,12 +914,25 @@ function renderPreview({focusInput=false,focusHistory='',preserveScroll=false,fo
   const previousTop = previousComposer?.getBoundingClientRect().top;
   const previousMove = previousComposer?.getAnimations().find(animation => animation.id === 'chat-composer-move');
   const clear = chatShortcut('plus','新会话',startNewChat,'chat-new-tool');
-  clear.disabled = running;
   const shortcuts = $('chat-shortcuts');
   shortcuts.querySelector('.chat-new-tool')?.remove();
   shortcuts.append(clear);
   $('chat-search-toggle').disabled = running;
-  const range = scopeText(profile);
+  const education = el('select','chat-education');
+  education.setAttribute('aria-label','培养层次');
+  education.title = '培养层次';
+  education.add(new Option('选择培养层次',''));
+  for (const [id,label] of Object.entries(educationLabels)) education.add(new Option(label,id));
+  education.value = profile.educationLevel;
+  education.disabled = running;
+  education.addEventListener('change',() => {
+    if (education.value === profile.educationLevel) return;
+    try { localStorage.setItem(educationPreference,education.value); } catch {}
+    changeChatScope({educationLevel:education.value});
+    renderPreview();
+    $('chat-toolbar-actions').querySelector('.chat-education').focus();
+  });
+  const range = scopeText(profile, false);
   const scope = button(range,editQuestionScope,'subtle chat-scope');
   scope.disabled = running;
   scope.replaceChildren(el('span','chat-scope-text',range),el('span','menu-chevron','⌄'));
@@ -869,7 +940,7 @@ function renderPreview({focusInput=false,focusHistory='',preserveScroll=false,fo
   scope.title = range;
   const web = Boolean(state.workspace.settings.webSearchEnabled);
   const network = el('span','chat-network' + (web ? ' is-online' : ''),web ? '联网已开启' : '联网已关闭');
-  $('chat-toolbar-actions').replaceChildren(scope,network);
+  $('chat-toolbar-actions').replaceChildren(education,scope,network);
 
   const saved = state.agents.find(agent => agent.id === agentDraft.id) || agentDraft;
   const area = el('div','chat-area'); area.id = 'chat-area'; area.tabIndex = 0;
@@ -887,8 +958,12 @@ function renderPreview({focusInput=false,focusHistory='',preserveScroll=false,fo
     const messages = add(el('div','messages'),...turns.map(turn => chatMessage(turn,saved.name)));
     content.append(messages);
   } else {
-    suggestions = el('div','chat-examples');
-    for (const question of ['学业奖学金怎么评定？','办理在读证明需要什么材料？']) {
+    const workflow = state.workspace.workflows.find(item => item.id === saved.workflowId);
+    const materials = workflow?.nodes.some(node => node.type === 'retrieve')
+      ? eligibleHomeMaterials(state.workspace.knowledge, state.fileKnowledge, profile, state.workspace.settings.school)
+      : [];
+    for (const question of homeQuestionLabels(materials)) {
+      suggestions ??= el('div','chat-examples');
       suggestions.append(button(question,() => {
         const input = $('chat-input');
         input.value = question;
@@ -965,9 +1040,14 @@ function traceView(trace) {
   });
   return list;
 }
-function sourcesView(sources, route, answer='') {
+function sourcesView(run) {
+  const sources = run.sources || [], route = run.route, answer = run.answer || '';
   const list = el('div');
-  if(route==='clarify')return add(list,small('本轮因提问范围未补齐或不匹配，尚未引用资料；请先选择对应范围。'));
+  if (!sources.length && route === 'clarify') {
+    return add(list,small(studentReplyPresentation(run).showScopeAction
+      ? '请先核对咨询范围，以便查找适用资料。'
+      : '等待进一步说明咨询事项，本轮尚未引用资料。'));
+  }
   if (route === 'general') return add(list, small('本轮为通用交流，未引用校内知识。'));
   if (!sources.length) return add(list, small('这次还没有可引用的资料，你可以补充具体事项、通知名称或年份。'));
   const groups=groupSources(sources,answer);
@@ -996,20 +1076,53 @@ async function runQuestion(question) {
   chatDraft='';
   saveChatDraft();
   cancelHistorySelection();
-  running = true; runController = new AbortController();
+  const controller = new AbortController();
+  runController = controller;
+  running = true;
   const identity = { ...profile };
   turns.push({ role: 'user', content: question });
-  const pending = { role: 'assistant', content: '正在处理问题，请稍候…', pending: true }; turns.push(pending); renderPreview();
+  const pending = {role:'assistant', content:'', pending:true};
+  turns.push(pending);
+  renderPreview();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const reveal = createAnswerReveal(text => {
+    if (runController !== controller) return;
+    pending.content = text;
+    const area = $('chat-area');
+    const body = area?.querySelector('.message.pending .message-text');
+    if (!body) return;
+    const follow = area.scrollHeight - area.clientHeight - area.scrollTop < 48;
+    body.replaceWith(renderAnswer(text,'message-text chat-streaming'));
+    if (follow) area.scrollTop = area.scrollHeight;
+  }, () => reducedMotion.matches || document.hidden);
+  controller.signal.addEventListener('abort', reveal.dispose, {once:true});
   try {
-    const result = await api('run', 'POST', { agentId: saved.id, workflowId: saved.workflowId, question, sessionId, profile: identity }, runController.signal);
+    const response = await fetch('/api/run', {
+      method:'POST',
+      headers:{'Content-Type':'application/json', Accept:'application/x-ndjson'},
+      body:JSON.stringify({agentId:saved.id, workflowId:saved.workflowId, question, sessionId, profile:identity}),
+      signal:controller.signal,
+    });
+    const result = await readChatRun(response, reveal.append);
+    if (runController !== controller) return;
     sessionId = result.sessionId;
-    Object.assign(pending, { content: result.answer, pending: false, run: result });
+    await reveal.finish(studentReplyPresentation(result).body);
+    controller.signal.throwIfAborted();
+    Object.assign(pending, {content:result.answer, pending:false, run:result});
   } catch (error) {
-    pending.pending = false; pending.content = runController.signal.aborted ? '已停止本次问答。' : '本次运行未完成：' + error.message;
+    pending.pending = false;
+    const notice = controller.signal.aborted ? '已停止本次问答。' : '本次运行未完成：' + error.message;
+    if (pending.content) pending.notice = notice;
+    else pending.content = notice;
   } finally {
-    running = false;
-    renderPreview({preserveScroll:true});
-    loadChatHistory(true);
+    controller.signal.removeEventListener('abort', reveal.dispose);
+    reveal.dispose();
+    if (controller === runController) {
+      running = false;
+      runController = undefined;
+      renderPreview({preserveScroll:true});
+      loadChatHistory(true);
+    }
   }
 }
 
@@ -1164,18 +1277,40 @@ function importWebsiteKnowledge() {
     folderField:knowledgeFolderField,openDialog,dialog,onImported:refreshKnowledgeView});
 }
 function knowledgeLevel(value){return value.scopeLevel||(value.major?'major':value.college?'college':'school');}
-function knowledgeScopeText(value){const level=knowledgeLevel(value);return (knowledgeLevelNames[level]||'校级')+' · '+(level==='school'?'全校':level==='college'?value.college:[value.college,value.major].filter(Boolean).join(' / '))+(value.grade?' · '+value.grade:'');}
-function knowledgeScopeFields(value){
-  value.scopeLevel=knowledgeLevel(value);
+function knowledgeScopeText(value){
+  const level = knowledgeLevel(value);
+  const organization = level === 'school' ? '全校' : [value.college, value.major].filter(Boolean).join(' / ');
+  const audience = (value.educationLevels || []).map(key => educationLabels[key]).filter(Boolean).join('、');
+  return [knowledgeLevelNames[level], organization, audience, value.grade].filter(Boolean).join(' · ');
+}
+function knowledgeScopeFields(value, {requireSelection = false} = {}){
+  value.scopeLevel = requireSelection ? '' : knowledgeLevel(value);
   const names=el('div');
   const update=()=>{
     names.replaceChildren();
-    if(value.scopeLevel==='school')return;
+    if(!value.scopeLevel || value.scopeLevel==='school')return;
     const college=field('学院名称',value,'college',{required:true,maxLength:100,placeholder:'手动填写，如：计算机学院'});
     names.append(value.scopeLevel==='major'?grid(college,field('专业名称',value,'major',{required:true,maxLength:100,placeholder:'手动填写，如：软件工程'})):college);
   };
-  const level=field('适用层级',value,'scopeLevel',{options:Object.entries(knowledgeLevelNames),change:()=>{if(value.scopeLevel==='school')value.college='';if(value.scopeLevel!=='major')value.major='';update();}});
-  update();return stack(level,names);
+  const levelOptions = Object.entries(knowledgeLevelNames);
+  if (requireSelection) levelOptions.unshift(['','请选择资料适用层级']);
+  const level=field('适用层级',value,'scopeLevel',{required:true,options:levelOptions,change:()=>{if(value.scopeLevel==='school')value.college='';if(value.scopeLevel!=='major')value.major='';update();}});
+  const audience = el('fieldset','knowledge-audience');
+  const choices = el('div','knowledge-audience-options');
+  audience.append(el('legend','','适用培养层次（可多选）'),choices,small('留空表示不限定培养层次。'));
+  const selected = new Set(value.educationLevels || []);
+  for (const [id,label] of Object.entries(educationLabels)) {
+    const option = el('label','check-row'), checkbox = el('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = selected.has(id);
+    checkbox.addEventListener('change',() => {
+      if (checkbox.checked) selected.add(id); else selected.delete(id);
+      value.educationLevels = [...selected];
+    });
+    option.append(checkbox,document.createTextNode(label));
+    choices.append(option);
+  }
+  update();return stack(level,names,audience);
 }
 function knowledgeExtraFields(value){
   return details('来源与有效期（选填）',stack(field('来源',value,'source',{maxLength:1000,placeholder:'官网链接、文件编号或发布部门'}),grid(field('生效日期',value,'validFrom',{type:'date'}),field('失效日期',value,'validTo',{type:'date'})),field('学校',value,'school',{maxLength:100,help:'自动沿用工作台学校，可留空。'}),value.grade&&field('已有年级限制',value,'grade',{maxLength:100})));
@@ -1253,7 +1388,7 @@ function importKnowledgeLink() {
       note('核对正文后导入。导入完成后，可在资料列表中发布。'),
       grid(title, field('资料分类', metadata, 'category', {options:categoryNames})),
       knowledgeFolderField(metadata),
-      knowledgeScopeFields(metadata), source, preview,
+      knowledgeScopeFields(metadata,{requireSelection:true}), source, preview,
       result.truncated && small('这里显示正文开头，导入时保留完整提取内容。')
     ));
     back.hidden = false;
@@ -1342,7 +1477,7 @@ function editFileKnowledgeDocument(item){
   const parse=button('重新处理',()=>task(parse,async()=>{if(!confirm('重新处理会先下架文件，完成后需重新发布。继续？'))return;await api('file-knowledge/documents/'+item.id+'/parse','POST',{});dialog.close();render();}),'subtle');
   const remove=button('删除资料',()=>task(remove,async()=>{if(!confirm('删除资料「'+item.title+'」及其原文件？'))return;await api('file-knowledge/documents/'+item.id,'DELETE');dialog.close();render();}),'subtle');
   const download=value.allowDownload?link('下载原文件','/api/file-knowledge/documents/'+item.id+'/download'):el('span','muted','原文件下载已关闭');
-  formDialog('编辑资料',stack(grid(field('资料名称',value,'title',{required:true,maxLength:160}),field('资料分类',value,'category',{options:categoryNames})),knowledgeFolderField(value),knowledgeScopeFields(value),knowledgeExtraFields(value),details('原文件下载权限',stack(check('允许学生从回答引用中下载原文件',value,'allowDownload'),note('关闭后回答不显示下载链接，直接访问下载地址也会被拒绝。'))),details('文件操作',actions(download,parse,remove))),async()=>{await api('file-knowledge/documents/'+item.id,'PUT',value);await refreshKnowledgeView();toast('资料信息已保存。');});
+  formDialog('编辑资料',stack(grid(field('资料名称',value,'title',{required:true,maxLength:160}),field('资料分类',value,'category',{options:categoryNames})),knowledgeFolderField(value),knowledgeScopeFields(value),recommendedQuestionField(value),knowledgeExtraFields(value),details('原文件下载权限',stack(check('允许学生从回答引用中下载原文件',value,'allowDownload'),note('关闭后回答不显示下载链接，直接访问下载地址也会被拒绝。'))),details('文件操作',actions(download,parse,remove))),async()=>{await api('file-knowledge/documents/'+item.id,'PUT',value);await refreshKnowledgeView();toast('资料信息已保存。');});
 }
 async function viewFileKnowledgeChunks(item,page=1){
   try{
@@ -1355,8 +1490,13 @@ async function viewFileKnowledgeChunks(item,page=1){
   }catch(e){toast(e.message,true);}
 }
 function blankKnowledge() { return { title: '', category: '常见问题', content: '', source: '',scopeLevel:'school',folderId:knowledgeFolders.some(folder=>folder.id===knowledgeView?.folderId)?knowledgeView.folderId:'', school: state.workspace.settings.school||'', college: '', major: '', grade: '', validFrom: '', validTo: '', enabled: true }; }
+function recommendedQuestionField(value) {
+  return field('首页推荐问题', value, 'recommendedQuestion', {
+    maxLength:120, help:'选填。请先核对原文，确认这份资料能直接回答该问题。清空后可撤下推荐。',
+  });
+}
 function knowledgeFields(value) {
-  return stack(grid(field('资料名称',value,'title',{required:true,maxLength:160}),field('资料分类',value,'category',{options:categoryNames})),knowledgeFolderField(value),knowledgeScopeFields(value),field('知识正文',value,'content',{required:true,rows:6,maxLength:50000}),knowledgeExtraFields(value),check('启用此条知识',value,'enabled'));
+  return stack(grid(field('资料名称',value,'title',{required:true,maxLength:160}),field('资料分类',value,'category',{options:categoryNames})),knowledgeFolderField(value),knowledgeScopeFields(value),field('知识正文',value,'content',{required:true,rows:6,maxLength:50000}),recommendedQuestionField(value),knowledgeExtraFields(value),check('启用此条知识',value,'enabled'));
 }
 function editKnowledge(existing, imported) {
   const value = clone(existing || imported || blankKnowledge());
@@ -1500,7 +1640,7 @@ async function renderRecords(section,range) {
         for (const item of subset) {
           const record = el('article', 'card record');
           record.append(add(el('div', 'record-top'), info(dateText(item.createdAt)), actions(badge(runModelLabel(item), 'neutral'), item.route === 'general' && badge('通用交流', 'neutral'), badge(item.status === 'error' ? '运行失败' : item.needsHuman ? '待人工' : '已完成', item.status === 'error' ? 'error' : item.needsHuman ? 'warn' : ''))), el('h3', '', item.question), el('div', 'scope-line', scopeText(item.profile) + ' · ' + (item.profile?.studentId || '匿名访客') + ' · 会话 ' + String(item.sessionId || '').slice(0, 8)));
-          const detail = stack(renderAnswer(item.answer || item.error || '没有返回回答。','',item.sources || []), traceView(item.trace || []), sourcesView(item.sources || [], item.route,item.answer || ''), small('运行耗时：' + ((item.durationMs || 0) / 1000).toFixed(2) + ' 秒 · 反馈：' + ({ helpful: '有帮助', unhelpful: '需改进' }[item.feedback] || '未反馈')));
+          const detail = stack(renderAnswer(item.answer || item.error || '没有返回回答。','',item.sources || []), traceView(item.trace || []), sourcesView(item), small('运行耗时：' + ((item.durationMs || 0) / 1000).toFixed(2) + ' 秒 · 反馈：' + ({ helpful: '有帮助', unhelpful: '需改进' }[item.feedback] || '未反馈')));
           record.append(details('查看回答、来源与运行轨迹', detail, '')); list.append(record);
         }
       };
