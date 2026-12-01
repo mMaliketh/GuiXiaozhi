@@ -1,0 +1,26 @@
+.markdown-body .answer-citation{
+  display:inline-flex;align-items:center;gap:4px;vertical-align:baseline;
+  max-width:min(14em,60vw);margin:0 .32em;padding:1px 7px;
+  border:1px solid #cce2f3;border-radius:6px;background:#edf6fd;color:#256da5;
+  font-family:inherit;font-weight:500;font-size:11px;line-height:1.65;
+  text-decoration:none;white-space:nowrap;cursor:pointer;position:relative;top:-1px;
+  box-shadow:0 1px 2px #1b5a8610;transition:background .15s,border-color .15s,box-shadow .15s;
+}
+.markdown-body .answer-citation:hover,.markdown-body .answer-citation:focus-visible{
+  background:#dfeffc;border-color:#83b5da;color:#185786;box-shadow:0 0 0 2px #acd3ef40;
+  text-decoration:none;outline:none;
+}
+.answer-citation-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.answer-citation-icon{flex:none;font-size:12px;line-height:1}
+.citation-tooltip{
+  position:fixed;z-index:1000;box-sizing:border-box;width:min(350px,calc(100vw - 24px));
+  padding:14px 15px;border:1px solid #d7e5f0;border-radius:12px;background:#fff;color:#31536f;
+  box-shadow:0 10px 36px #183f6528;text-align:left;font-size:12px;line-height:1.65;
+}
+.citation-tooltip[hidden]{display:none}
+.citation-tooltip-title{display:block;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.citation-tooltip-meta{display:block;color:#71899e;font-size:11px;margin-top:5px}
+.citation-tooltip-excerpt{margin:9px 0!important;white-space:pre-wrap;overflow-wrap:anywhere;color:#536f86;max-height:190px;overflow:auto}
+.citation-tooltip-action{display:block;border-top:1px solid #edf2f6;padding-top:8px;color:#2b7fb8;font-size:11px}
+@media(max-width:720px){.markdown-body .answer-citation{max-width:11em;font-size:10px}}
+@media(prefers-reduced-motion:reduce){.markdown-body .answer-citation{transition:none}}

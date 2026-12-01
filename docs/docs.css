@@ -1,0 +1,39 @@
+:root { color-scheme: light; font: 15px/1.85 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; color: #25342b; background: #f1f3ec; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #326344; text-underline-offset: 3px; }
+a:hover { color: #1c4329; }
+.topbar { padding: 14px clamp(18px, 5vw, 72px); display: flex; align-items: center; justify-content: space-between; gap: 20px; background: #253b2c; color: #edf4e5; }
+.brand { text-decoration: none; color: #edf4e5; font-weight: 700; letter-spacing: .08em; }
+.topbar nav { display: flex; gap: 20px; font-size: 13px; }
+.topbar nav a { color: #dfebd7; text-decoration: none; }
+.layout { display: grid; grid-template-columns: 220px minmax(0, 970px); justify-content: center; gap: 28px; max-width: 1360px; margin: 30px auto 60px; padding: 0 24px; }
+.toc { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow: auto; font-size: 13px; line-height: 1.65; }
+.toc-title { font-size: 11px; letter-spacing: .15em; text-transform: uppercase; color: #647562; margin: 7px 0 12px; font-weight: 700; }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc li { border-left: 2px solid #d6dece; padding: 5px 0 5px 12px; margin: 3px 0; }
+.toc a { color: #536750; text-decoration: none; }
+.toc a:hover { color: #23452c; text-decoration: underline; }
+main { background: #fffef9; border: 1px solid #dde5d4; border-radius: 16px; padding: 38px 42px 48px; min-width: 0; box-shadow: 0 6px 25px #354a2807; }
+.eyebrow { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .18em; color: #6b805c; }
+h1 { margin: 0 0 20px; font-size: clamp(26px, 3vw, 35px); line-height: 1.45; letter-spacing: -.02em; color: #213d29; }
+h2 { margin: 42px 0 17px; padding-top: 17px; border-top: 1px solid #dfe7d8; font-size: 23px; line-height: 1.5; color: #294631; scroll-margin-top: 20px; }
+h3 { margin: 24px 0 10px; font-size: 17px; color: #365139; }
+p { margin: 10px 0 14px; }
+ul, ol { padding-left: 1.65em; margin: 12px 0 17px; }
+li { margin: 6px 0; }
+blockquote { margin: 0 0 26px; padding: 13px 17px; border-left: 4px solid #8da96e; background: #eff3e5; font-size: 13px; color: #526348; border-radius: 0 7px 7px 0; }
+blockquote p { margin: 0; }
+.table-wrap { width: 100%; overflow-x: auto; margin: 17px 0 23px; border: 1px solid #dbe3d3; border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 1.75; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; min-width: 88px; border-bottom: 1px solid #e2e8dc; }
+th { background: #eaf0e0; font-weight: 700; color: #354e38; }
+tr:nth-child(even) td { background: #f8faf3; }
+tr:last-child td { border-bottom: none; }
+code { font-family: Consolas, "Microsoft YaHei", monospace; font-size: .9em; padding: 2px 4px; background: #edf2e6; border-radius: 3px; overflow-wrap: anywhere; }
+pre { background: #eef3e8; color: #29432f; padding: 19px 20px; border: 1px solid #dce6d3; border-radius: 8px; overflow-x: auto; line-height: 1.8; margin: 16px 0 23px; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre code { background: none; padding: 0; font-size: 13px; }
+.footer { margin-top: 35px; padding-top: 18px; border-top: 1px solid #dfe7d8; font-size: 12px; color: #75816e; }
+@media (max-width: 1000px) { .layout { display: block; padding: 0 18px; margin-top: 20px; } .toc { position: static; max-height: none; margin: 0 0 18px; } .toc ol { display: flex; gap: 5px 16px; flex-wrap: wrap; } .toc li { max-width: 260px; padding-top: 2px; padding-bottom: 2px; } main { padding: 27px 23px; } }
+@media (max-width: 600px) { .topbar { align-items: start; flex-direction: column; gap: 7px; padding: 12px 18px; } .topbar nav { gap: 15px; } .layout { padding: 0 10px; } main { padding: 24px 16px; border-radius: 10px; } h2 { font-size: 20px; } .toc { display: none; } th, td { padding: 8px; min-width: 95px; } }
+@media print { @page { size: A4; margin: 18mm 16mm; } :root { font-size: 10.5pt; line-height: 1.65; background: white; color: #17251b; } .topbar, .toc, .eyebrow, .footer { display: none; } .layout { display: block; margin: 0; padding: 0; max-width: none; } main { border: none; border-radius: 0; padding: 0; box-shadow: none; } h1 { font-size: 24pt; } h2 { font-size: 16pt; margin-top: 25px; break-after: avoid; } h3 { font-size: 12pt; break-after: avoid; } p, li { orphans: 3; widows: 3; } .table-wrap { overflow: visible; border-radius: 0; } table { font-size: 9pt; } thead { display: table-header-group; } tr { break-inside: avoid; } pre { font-size: 9pt; padding: 10px; } blockquote { font-size: 10pt; } a { color: inherit; } }

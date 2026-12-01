@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>桂小智 · 校园智能服务</title>
+  <link rel="icon" href="/school-logo.png">
+  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/layout.css">
+  <link rel="stylesheet" href="/campus-theme.css">
+  <link rel="stylesheet" href="/student-chat.css">
+  <link rel="stylesheet" href="/activity.css">
+  <link rel="stylesheet" href="/knowledge-manager.css">
+  <link rel="stylesheet" href="/citations.css">
+  <script src="/studio.js" type="module"></script>
+</head>
+<body>
+  <header class="platform-header">
+    <a class="platform-brand" href="#chat"><img src="/school-logo.png" width="48" height="35" alt=""><span><strong>桂小智</strong><small>面向学生成长发展的辅导员智能体</small></span></a>
+    <nav id="top-navigation" class="platform-navigation" aria-label="主要服务"></nav>
+    <div class="platform-status"><span class="status-dot"></span><span id="connection-state">正在连接…</span></div>
+  </header>
+  <div class="shell">
+    <main class="main">
+      <div id="app" class="main-content"><div class="loading">正在打开辅导员智能体工作台…</div></div>
+    </main>
+  </div>
+  <footer class="platform-footer"><span>桂小智 · 校园智能服务</span><span>问答有依据，成长有支持</span></footer>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-top"><h2 id="dialog-title"></h2><button id="dialog-close" class="icon-button" type="button" aria-label="关闭对话框">×</button></div><div id="dialog-content"></div></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

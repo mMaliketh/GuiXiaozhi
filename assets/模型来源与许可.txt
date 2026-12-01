@@ -1,0 +1,12 @@
+向量模型
+Xenova/bge-small-zh-v1.5，bge-small-zh-v1.5 的 ONNX 版本，MIT
+https://huggingface.co/Xenova/bge-small-zh-v1.5
+https://www.modelscope.cn/models/Xenova/bge-small-zh-v1.5
+
+OCR 数据
+Tesseract 项目发布的 chi_sim 与 eng 语言数据，Apache License 2.0
+https://github.com/tesseract-ocr/tessdata_best
+https://registry.npmjs.org/@tesseract.js-data/chi_sim
+https://registry.npmjs.org/@tesseract.js-data/eng
+
+运行时和 JavaScript 依赖的许可证随包位于各自目录。
