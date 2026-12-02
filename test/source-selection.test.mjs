@@ -126,3 +126,21 @@ test('relevant table evidence later in a file keeps its page metadata after frag
   assert(selected[0].pages.includes(9));
   assert(selected[0].passages.some(part=>part.page===9&&part.excerpt.includes('15分')));
 });
+
+test('retrieved notice excerpts include matching sections beyond the first 3500 characters',()=>{
+  const item={id:'monthly-notices',title:'2026年9月通知',category:'通知',enabled:true,
+    content:'【其他通知】\n'+'无关活动安排。'.repeat(700)+'\n【校园地助学贷款】\n校园地助学贷款通过资助服务平台申请，完成资料提交后等待审核。'};
+  const result=retrieveKnowledge([item],'校园地助学贷款怎么申请？',{}, {topK:5,threshold:0.08});
+  assert.equal(result.length,1);
+  assert.match(result[0].excerpt,/【校园地助学贷款】/);
+  assert.match(result[0].excerpt,/通过资助服务平台申请/);
+  assert.ok(!result[0].excerpt.startsWith('【其他通知】'));
+});
+
+test('a single overlapping word in a title cannot substitute for a specific assessment topic',()=>{
+  const results=selectSources([
+    {id:'lecture',title:'研究生心理健康主题讲座',source:'讲座',excerpt:'讲座介绍情绪管理和心理调适。',score:0.65},
+    {id:'guide',title:'心理测评系统操作指导',source:'手册',excerpt:'心理测评通过学生系统完成并提交。',score:0.65}
+  ],'研究生秋季心理测评怎么完成');
+  assert.deepEqual(results.map(source=>source.id),['guide']);
+});

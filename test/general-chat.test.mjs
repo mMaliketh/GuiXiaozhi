@@ -415,3 +415,51 @@ test('a custom handoff condition still overrides generic intent after skipped kn
   assert.equal(response.data.needsHuman,true);
   assert.equal((await request('tickets')).data.length,1);
 });
+
+test('campus assessment workflow is grounded even when asked after a different topic',async t=>{
+  const calls=[];
+  const request=await setup(t,{env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:async(_url,{body})=>{
+    calls.push(JSON.parse(body));
+    return Response.json({choices:[{message:{content:'按测评手册操作。[1]'},finish_reason:'stop'}]});
+  }});
+  await request.configure({provider:'deepseek'});
+  const profile={school:'华中师范大学',college:'人工智能教育学部',scopeMode:'college',educationLevel:'master'};
+  const assessment=(await request('knowledge','POST',{title:'心理测评系统操作指导',category:'办事流程',
+    content:'在企业微信工作台搜索心理中心，打开学生测评页面，按照系统提示完成并提交。',
+    school:'华中师范大学',scopeLevel:'school',enabled:true})).data;
+  const award=(await request('knowledge','POST',{title:'研究生奖学金评定办法',category:'通知',
+    content:'研究生奖学金按综合成绩排名评定。',school:'华中师范大学',scopeLevel:'school',enabled:true})).data;
+  const prior=(await request.run('研究生奖学金怎么评定？',{profile})).data;
+  const result=(await request.run('研究生秋季心理测评怎么完成',{profile,sessionId:prior.sessionId})).data;
+  assert.equal(result.route,'knowledge');
+  assert.equal(result.contextQuestion,'研究生秋季心理测评怎么完成');
+  assert.ok(result.sources.some(source=>source.id===assessment.id));
+  assert.ok(!result.sources.some(source=>source.id===award.id));
+  assert.ok(result.trace.some(step=>step.type==='retrieve'&&step.status==='completed'));
+  assert.ok(calls.at(-1).messages.some(message=>message.content.includes('工作台搜索心理中心')));
+  assert.equal(result.needsHuman,false);
+});
+
+test('campus assessment without applicable evidence does not invent a procedure',async t=>{
+  const request=await setup(t,{env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:()=>assert.fail('Do not invent campus assessment instructions')});
+  await request.configure({provider:'deepseek'});
+  const result=(await request.run('研究生秋季心理测评怎么完成',{profile:{educationLevel:'master'}})).data;
+  assert.equal(result.route,'fallback');
+  assert.equal(result.modelCalls,0);
+  assert.equal(result.needsHuman,true);
+});
+
+test('unlisted operational subjects consult applicable records before a general answer',async t=>{
+  const request=await setup(t,{env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:async()=>Response.json({choices:[{message:{content:'按资料操作。'},finish_reason:'stop'}]})});
+  await request.configure({provider:'deepseek'});
+  const guide=(await request('knowledge','POST',{title:'运动打卡操作指引',category:'办事流程',
+    content:'运动打卡的记录可以进入运动服务应用查看，点击个人打卡记录。',enabled:true})).data;
+  const actual=(await request.run('运动打卡在哪里看？')).data;
+  assert.equal(actual.route,'knowledge');
+  assert.ok(actual.sources.some(source=>source.id===guide.id));
+  const unrelated=(await request.run('树莓派怎么连接 WiFi？')).data;
+  assert.equal(unrelated.route,'general');
+  assert.deepEqual(unrelated.sources,[]);
+  const concept=(await request.run('心理测评是什么意思？')).data;
+  assert.equal(concept.route,'general');
+});
