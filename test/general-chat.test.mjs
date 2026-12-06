@@ -416,6 +416,55 @@ test('a custom handoff condition still overrides generic intent after skipped kn
   assert.equal((await request('tickets')).data.length,1);
 });
 
+test('editable student question context retrieves a campus exam notice before public search',async t=>{
+  const calls=[];
+  const request=await setup(t,{env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:async(url,{body})=>{
+    calls.push({url,body:JSON.parse(body)});
+    return Response.json({choices:[{message:{content:'请按学校通知参加新生体检。[1]'},finish_reason:'stop'}]});
+  }});
+  await request.configure({provider:'deepseek'});
+  const workspace=(await request('workspace')).data;
+  assert.match(workspace.settings.studentQuestionPrefix,/华中师范大学/);
+  const custom='默认是华中师范大学学生。先查校内知识库，再考虑公开网页。';
+  const saved=await request('settings','PUT',{...workspace.settings,webSearchEnabled:true,studentQuestionPrefix:custom});
+  assert.equal(saved.data.studentQuestionPrefix,custom);
+  const notice=(await request('knowledge','POST',{
+    title:'2026级新生入学体检安排',category:'通知公告与活动信息',
+    content:'新生体检请按学院通知的时间到校医院报到，并携带身份证和体检表。',
+    school:'华中师范大学',scopeLevel:'school',enabled:true,
+  })).data;
+  const question='新生体检需要做什么工作？';
+  const result=(await request.run(question)).data;
+  assert.equal(result.route,'knowledge');
+  assert.equal(result.question,question);
+  assert.equal(result.contextQuestion,question);
+  assert.ok(result.sources.some(source=>source.id===notice.id));
+  assert.ok(!calls.some(call=>call.url.endsWith('/tools/search')));
+  assert.ok(calls.some(call=>call.body.messages[0].content.includes(custom)));
+  const other=(await request.run('我是北京大学的学生，新生体检需要做什么工作？')).data;
+  assert.ok(!other.sources.some(source=>source.id===notice.id));
+});
+
+test('editing the campus topics in the prefix changes routing before model generation',async t=>{
+  const request=await setup(t,{env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:async()=>
+    Response.json({choices:[{message:{content:'请按校内资料参加活动。[1]'},finish_reason:'stop'}]})});
+  await request.configure({provider:'deepseek'});
+  const settings=(await request('workspace')).data.settings;
+  const prefix='默认是华中师范大学学生。涉及社团嘉年华等校内事务时，先查知识库。';
+  await request('settings','PUT',{...settings,studentQuestionPrefix:prefix});
+  const notice=(await request('knowledge','POST',{title:'社团嘉年华活动安排',
+    category:'通知公告与活动信息',content:'社团嘉年华在大学生活动中心举行，可参加现场体验活动。',
+    school:'华中师范大学',scopeLevel:'school',enabled:true})).data;
+  const question='社团嘉年华有什么活动？';
+  const grounded=(await request.run(question)).data;
+  assert.equal(grounded.route,'knowledge');
+  assert.ok(grounded.sources.some(source=>source.id===notice.id));
+  await request('settings','PUT',{...settings,studentQuestionPrefix:''});
+  const withoutPrefix=(await request.run(question)).data;
+  assert.equal(withoutPrefix.route,'general');
+  assert.deepEqual(withoutPrefix.sources,[]);
+});
+
 test('campus assessment workflow is grounded even when asked after a different topic',async t=>{
   const calls=[];
   const request=await setup(t,{env:{DEEPSEEK_API_KEY:'test-key'},upstreamFetch:async(_url,{body})=>{

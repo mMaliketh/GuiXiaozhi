@@ -21,3 +21,17 @@ npm ci
 npm test
 npm start
 ```
+
+
+## 知识库八类迁移
+
+知识库数据保存在服务器的 `data/`，不会从 GitHub 克隆到本地。页面中的业务分类已改为八项纯文字名称；部署新代码时，还需要迁移线上旧分类和文件夹。
+
+在服务器停止网页服务并备份整个 `data/` 后，在项目目录运行：
+
+```bash
+node scripts/migrate-knowledge-categories.mjs data
+node scripts/migrate-knowledge-categories.mjs data --apply
+```
+
+第一条命令只预览；第二条将 01–08 文件夹内资料改为去掉编号后的同名分类、移入未归档，并只删除这八个文件夹；其他文件夹继续保留，可用于后续新增资料。脚本还会将当前未归档的 8 条资料按标题映射到新分类；遇到新增的未知文件夹或无法明确分类的资料会停止，不会猜测。执行前会在 `data/category-migration-backup-*` 备份三个资料清单文件。完成后重启网页服务，并核对资料总数及各分类数量。

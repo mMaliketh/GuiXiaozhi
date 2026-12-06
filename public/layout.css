@@ -18,7 +18,7 @@
 .icon-button:hover{background:#e8eedf}.sidebar-brand .icon-button{border:0;font-size:24px}
 .sidebar-backdrop{position:fixed;inset:0;z-index:45;border:0;background:#16251b66;backdrop-filter:blur(2px)}
 .sidebar-backdrop[hidden]{display:none}
-.configuration-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);align-items:start;gap:22px;margin-top:24px}
+.configuration-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);align-items:stretch;gap:22px;margin-top:24px}
 .configuration-layout .card-body>p{font-size:14px;line-height:1.8}
 .chat-view .main-content{padding:20px 28px;max-width:none}
 .chat-frame{height:calc(100dvh - 104px);min-height:0;max-width:1180px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;border-radius:18px;box-shadow:0 4px 24px #26382a04}

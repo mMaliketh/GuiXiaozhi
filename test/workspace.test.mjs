@@ -56,7 +56,7 @@ test('knowledge retrieval isolates scope, uses expired references and excludes d
   assert.equal(unspecified.sources.length,0);
   assert.equal(unspecified.needsHuman,false);
   assert.equal(unspecified.route,'clarify');
-  assert.match(unspecified.answer,/填写.*学校.*学院/);
+  assert.match(unspecified.answer,/当前咨询范围暂时没有适用资料/);
 });
 
 test('workflow validation rejects broken references before calling a provider',async t=>{

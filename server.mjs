@@ -24,6 +24,7 @@ const assets = new Map([
   ['/activity.js', ['activity.js', 'text/javascript; charset=utf-8']],
   ['/website-import.js', ['website-import.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-manager.js', ['knowledge-manager.js', 'text/javascript; charset=utf-8']],
+  ['/knowledge-categories.js', ['knowledge-categories.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-manager.css', ['knowledge-manager.css', 'text/css; charset=utf-8']],
   ['/citations.js', ['citations.js', 'text/javascript; charset=utf-8']],
   ['/home-questions.js', ['home-questions.js', 'text/javascript; charset=utf-8']],

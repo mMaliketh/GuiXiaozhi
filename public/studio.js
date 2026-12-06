@@ -6,6 +6,7 @@ import {renderKnowledgeManager} from './knowledge-manager.js';
 import {groupSources} from './citations.js';
 import {eligibleHomeMaterials, homeQuestionLabels} from './home-questions.js';
 import {educationLabels, matchesKnowledgeScope} from './knowledge-scope.js';
+import {knowledgeCategories} from './knowledge-categories.js';
 const $ = id => document.getElementById(id);
 const app = $('app');
 const dialog = $('dialog');
@@ -17,7 +18,7 @@ const sections = [
 ];
 const primarySections=[['chat','学生问答'],['knowledge','知识库'],['activity','对话与数据']];
 const managementViews=['studio','workflows','team','models','docs'];
-const categoryNames = ['通知', '竞赛', '通讯录', '办事流程', '常见问题'];
+const categoryNames = knowledgeCategories;
 const nodeNames = { start: '开始', retrieve: '知识检索', agent: '智能体处理', parallel: '并行协作', condition: '条件判断', end: '结束' };
 const nodeIcons = { start: '▷', retrieve: '▤', agent: '✦', parallel: '◇', condition: '⑂', end: '□' };
 const defaults = { temperature: 0.3, maxTokens: 2048, historyTurns: 5, topK: 5, threshold: 0.08, offTopicMode: 'brief' };
@@ -288,7 +289,6 @@ async function reloadData() {
     applyWorkspaceProfile(workspace.settings);
   }
   if (!flowId || !workspace.workflows.some(w => w.id === flowId)) flowId = workspace.workflows[0]?.id;
-  $('connection-state').textContent = '本地服务已连接';
 }
 function render() {
   loadSequence++;
@@ -662,7 +662,7 @@ function renderStudio() {
   const hero = el('section', 'hero');
   hero.append(add(el('div', 'hero-copy'), el('div', 'eyebrow', 'COUNSELOR · CAMPUS INTELLIGENCE'), el('h1', '', '智能辅导员'), el('p', '', '查通知、了解奖助与竞赛、理清办事步骤，我来帮你。')));
   hero.append(add(el('div', 'hero-stat'), el('strong', '', String(state.workspace.knowledge.filter(k => k.enabled).length+(state.fileKnowledge?.publishedDocumentCount||0))), el('span', '', '条已启用资料（文字 / 文件）')));
-  const config = card('智能体配置', '保存配置后，右侧问答会使用新的设置。', '✦');
+  const config = card('智能体配置', '保存后用于后续学生问答。', '✦');
   config.classList.add('config-card');
   const form = el('form'); form.id = 'agent-form';
   const status = info(''); status.id = 'save-state';
@@ -717,9 +717,39 @@ function renderStudio() {
   config.append(form);
   const settings = button('工作空间设置', editSettings, 'subtle');
   config.append(add(el('div', 'card-footer'), info(scopeText(state.workspace.settings)), settings));
-  const entry=card('学生问答','配置完成后，在独立页面开始咨询。','✦',stack(el('p','','学生问答已独立为完整页面，支持连续追问、联网查询和查看引用来源。'),button('打开学生问答',()=>{location.hash='chat';},''),small('切换页面会保留当前会话；保存的智能体配置会用于后续提问。')));
+  const prefixValue={studentQuestionPrefix:state.workspace.settings.studentQuestionPrefix||''};
+  let prefixBaseline=prefixValue.studentQuestionPrefix;
+  const prefixCard=card('学生提问前置提示词','在检索和回答前提供隐含的校园背景。','✦');
+  prefixCard.classList.add('student-question-card');
+  const prefixForm=el('form');
+  const prefixStatus=info('已保存');
+  const prefixSave=button('保存前置提示词',null,'','submit');
+  const prefixChanged=()=>{prefixStatus.textContent=prefixValue.studentQuestionPrefix===prefixBaseline?'已保存':'有未保存的修改';};
+  const prefixField=field('前置提示词',prefixValue,'studentQuestionPrefix',{
+    rows:12,maxLength:3000,change:prefixChanged,
+    help:'只用于内部理解、知识检索和回答判断；学生看到的提问保持原样。新增优先检索事项可写“涉及体检、课程安排等校内事务”。清空后不再添加这段上下文。',
+  });
+  prefixForm.append(add(el('div','card-body'),stack(
+    note('填写默认学生背景和需优先检索的校内事项；学生明确说明其他学校时，以本轮表述为准。'),
+    prefixField,
+    small('如需更换默认学校，请在工作空间设置中修改学校。')
+  )),add(el('div','card-footer'),actions(prefixSave,prefixStatus)));
+  prefixForm.addEventListener('submit',event=>{
+    event.preventDefault();
+    void task(prefixSave,async()=>{
+      prefixStatus.textContent='正在保存…';
+      try{
+        const settings=await api('settings','PUT',{...state.workspace.settings,studentQuestionPrefix:prefixValue.studentQuestionPrefix});
+        state.workspace.settings=settings;
+        prefixBaseline=settings.studentQuestionPrefix;
+        prefixChanged();
+        toast('学生提问前置提示词已保存。');
+      }catch(reason){prefixStatus.textContent='保存失败';throw reason;}
+    });
+  });
+  prefixCard.append(prefixForm);
   app.append(add(el('div','actions page-heading-actions studio-refresh'),refreshButton()),hero,
-    add(el('div','configuration-layout'),config,entry));
+    add(el('div','configuration-layout'),config,prefixCard));
 }
 function editSettings() {
   const value = clone(state.workspace.settings);
@@ -1274,7 +1304,7 @@ function knowledgeFolderField(value) {
 }
 function importWebsiteKnowledge() {
   openWebsiteImport({api,el,add,button,stack,grid,field,knowledgeScopeFields,blankKnowledge,categoryNames,
-    folderField:knowledgeFolderField,openDialog,dialog,onImported:refreshKnowledgeView});
+    folderField:knowledgeFolderField,validityFields:knowledgeValidityFields,openDialog,dialog,onImported:refreshKnowledgeView});
 }
 function knowledgeLevel(value){return value.scopeLevel||(value.major?'major':value.college?'college':'school');}
 function knowledgeScopeText(value){
@@ -1312,8 +1342,23 @@ function knowledgeScopeFields(value, {requireSelection = false} = {}){
   }
   update();return stack(level,names,audience);
 }
+function knowledgeValidityFields(value){
+  const selection={mode:value.validTo?'date':'permanent'};
+  const mode=field('有效期',selection,'mode',{options:[['permanent','长期有效'],['date','指定失效日期']]});
+  const until=field('失效日期',value,'validTo',{type:'date'});
+  const update=()=>{
+    const dated=selection.mode==='date';
+    until.hidden=!dated;
+    until.inputNode.disabled=!dated;
+    until.inputNode.required=dated;
+    if(!dated){value.validTo='';until.inputNode.value='';}
+  };
+  mode.inputNode.addEventListener('change',update);
+  update();
+  return grid(field('生效日期（选填）',value,'validFrom',{type:'date'}),stack(mode,until));
+}
 function knowledgeExtraFields(value){
-  return details('来源与有效期（选填）',stack(field('来源',value,'source',{maxLength:1000,placeholder:'官网链接、文件编号或发布部门'}),grid(field('生效日期',value,'validFrom',{type:'date'}),field('失效日期',value,'validTo',{type:'date'})),field('学校',value,'school',{maxLength:100,help:'自动沿用工作台学校，可留空。'}),value.grade&&field('已有年级限制',value,'grade',{maxLength:100})));
+  return details('来源与有效期（选填）',stack(field('来源',value,'source',{maxLength:1000,placeholder:'官网链接、文件编号或发布部门'}),knowledgeValidityFields(value),field('学校',value,'school',{maxLength:100,help:'自动沿用工作台学校，可留空。'}),value.grade&&field('已有年级限制',value,'grade',{maxLength:100})));
 }
 function updateKnowledgeValidity(node, today) {
   const {validFrom, validTo} = node.dataset;
@@ -1378,7 +1423,7 @@ function importKnowledgeLink() {
   }
 
   function showPreview(result) {
-    const metadata = {...blankKnowledge(), title:result.title, category:'通知', enabled:false};
+    const metadata = {...blankKnowledge(), title:result.title, category:knowledgeCategories[7], enabled:false};
     page = {previewId:result.previewId, metadata};
     const title = field('资料名称', metadata, 'title', {required:true, maxLength:160});
     const preview = field('正文预览', {text:result.text}, 'text', {rows:8});
@@ -1429,7 +1474,7 @@ function uploadKnowledgeFiles(folderId) {
   const picker=el('input');picker.type='file';picker.multiple=true;
   picker.accept='.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.html,.png,.jpg,.jpeg,.tif,.tiff';
   picker.setAttribute('aria-label','选择资料文件，可多选');
-  const value={...blankKnowledge(),category:'通知',enabled:false,allowDownload:false};
+  const value={...blankKnowledge(),category:knowledgeCategories[7],enabled:false,allowDownload:false};
   if(knowledgeFolders.some(folder=>folder.id===folderId))value.folderId=folderId;
   const uploaded=new Set();
   const progress=el('div');progress.setAttribute('role','status');
@@ -1489,7 +1534,7 @@ async function viewFileKnowledgeChunks(item,page=1){
     openDialog('查看资料内容',root);
   }catch(e){toast(e.message,true);}
 }
-function blankKnowledge() { return { title: '', category: '常见问题', content: '', source: '',scopeLevel:'school',folderId:knowledgeFolders.some(folder=>folder.id===knowledgeView?.folderId)?knowledgeView.folderId:'', school: state.workspace.settings.school||'', college: '', major: '', grade: '', validFrom: '', validTo: '', enabled: true }; }
+function blankKnowledge() { return { title: '', category: knowledgeCategories[0], content: '', source: '',scopeLevel:'school',folderId:knowledgeFolders.some(folder=>folder.id===knowledgeView?.folderId)?knowledgeView.folderId:'', school: state.workspace.settings.school||'', college: '', major: '', grade: '', validFrom: '', validTo: '', enabled: true }; }
 function recommendedQuestionField(value) {
   return field('首页推荐问题', value, 'recommendedQuestion', {
     maxLength:120, help:'选填。请先核对原文，确认这份资料能直接回答该问题。清空后可撤下推荐。',
@@ -1527,7 +1572,7 @@ function importKnowledge() {
         const confirmButton = button('确认导入 ' + items.length + ' 条', () => task(confirmButton, async () => {
           const result = await api('knowledge/import', 'POST', { items }); state.workspace.knowledge = await api('knowledge'); dialog.close(); render(); toast('成功导入 ' + result.imported + ' 条知识。');
         }), '');
-        openDialog('确认知识库导入', stack(note('共 ' + items.length + ' 条资料。请确认内容已经核实，且适用学校、专业和有效期填写正确。'), table(['标题', '类别', '范围'], items.slice(0, 8).map(item => [item.title, item.category || '常见问题', scopeText(item)])), items.length > 8 && small('此处仅预览前 8 条。'), add(el('div', 'dialog-actions'), button('取消', () => dialog.close()), confirmButton)));
+        openDialog('确认知识库导入', stack(note('共 ' + items.length + ' 条资料。请确认内容已经核实，且适用学校、专业和有效期填写正确。'), table(['标题', '类别', '范围'], items.slice(0, 8).map(item => [item.title, item.category || knowledgeCategories[0], scopeText(item)])), items.length > 8 && small('此处仅预览前 8 条。'), add(el('div', 'dialog-actions'), button('取消', () => dialog.close()), confirmButton)));
       } else if (/\.(txt|md)$/i.test(selected.name)) {
         if (text.length > 50000) throw new Error('单条正文最多 50,000 字符，请按通知或事项拆分。');
         const value = { ...blankKnowledge(), title: selected.name.replace(/\.(txt|md)$/i, ''), content: text, source: selected.name };
@@ -1938,7 +1983,6 @@ try {
   await reloadData();
   setView(location.hash.slice(1) || 'chat');
 } catch (error) {
-  $('connection-state').textContent = '连接失败';
   app.replaceChildren(note('工作台暂时无法加载：' + error.message + '。请确认后端已启动，再点击“刷新数据”。', 'error'),refreshButton());
 }
 

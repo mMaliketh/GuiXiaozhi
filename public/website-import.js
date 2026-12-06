@@ -1,8 +1,8 @@
 export function openWebsiteImport(ui) {
   const {api,el,add,button,stack,grid,field,knowledgeScopeFields,blankKnowledge,categoryNames,
-    openDialog,dialog,onImported} = ui;
+    validityFields,openDialog,dialog,onImported} = ui;
   const options = {url:'',scope:'site',depth:3,maxPages:150};
-  const metadata = {...blankKnowledge(),category:'通知',enabled:false};
+  const metadata = {...blankKnowledge(),category:categoryNames[7],enabled:false};
   const selected = new Set();
   const root = el('div','website-import');
   const error = el('p','error-text');
@@ -28,7 +28,7 @@ export function openWebsiteImport(ui) {
   let lastState;
   const metadataFields = stack(
     field('资料分类',metadata,'category',{options:categoryNames}),ui.folderField?.(metadata),knowledgeScopeFields(metadata,{requireSelection:true}),
-    grid(field('生效日期（选填）',metadata,'validFrom',{type:'date'}),field('失效日期（选填）',metadata,'validTo',{type:'date'}))
+    validityFields(metadata)
   );
   const editable = entry => entry.status === 'ready';
   const statusNames = {

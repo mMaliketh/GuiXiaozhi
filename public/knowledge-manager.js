@@ -1,5 +1,6 @@
 import {educationLabels} from './knowledge-scope.js';
-const filters = {folder:'all',level:'',education:'',query:'',category:'',status:'',validity:'',college:'',major:'',kind:''};
+import {knowledgeCategories} from './knowledge-categories.js';
+const filters = {folder:'all',level:'',education:'',query:'',category:'',status:'',validity:'',college:'',major:''};
 const levels = {school:'校级',college:'院级',major:'专业'};
 const pageSize = 50;
 
@@ -37,7 +38,6 @@ export function renderKnowledgeManager(ui) {
       (!filters.validity||validity(item)===filters.validity) &&
       (!filters.college||item.college===filters.college) &&
       (!filters.major||item.major===filters.major) &&
-      (!filters.kind||item.kind===filters.kind) &&
       (!query||[item.title,item.filename,item.content,item.source,item.category,item.school,item.college,item.major].join(' ').toLowerCase().includes(query));
   };
   function descendants(id) {
@@ -129,20 +129,29 @@ export function renderKnowledgeManager(ui) {
     const value={validFrom:'',validTo:''};
     const from=field('新的生效日期',value,'validFrom',{type:'date'});
     const to=field('新的失效日期',value,'validTo',{type:'date'});
-    const fromCheck=el('input'),toCheck=el('input');
-    fromCheck.type='checkbox';toCheck.type='checkbox';
+    const fromCheck=el('input'),toCheck=el('input'),permanentCheck=el('input');
+    fromCheck.type='checkbox';toCheck.type='checkbox';permanentCheck.type='checkbox';
     from.inputNode.disabled=true;to.inputNode.disabled=true;
     fromCheck.addEventListener('change',()=>{from.inputNode.disabled=!fromCheck.checked;});
-    toCheck.addEventListener('change',()=>{to.inputNode.disabled=!toCheck.checked;});
+    toCheck.addEventListener('change',()=>{
+      if(toCheck.checked)permanentCheck.checked=false;
+      to.inputNode.disabled=!toCheck.checked;
+      to.inputNode.required=toCheck.checked;
+    });
+    permanentCheck.addEventListener('change',()=>{
+      if(permanentCheck.checked){toCheck.checked=false;to.inputNode.disabled=true;to.inputNode.required=false;}
+    });
     form('批量修改有效期',stack(
-      el('p','muted','勾选要修改的日期。日期留空会清除对应的时间限制。'),
+      el('p','muted','勾选要修改的日期。选择长期有效会清除失效日期。'),
       add(el('label','check-row'),fromCheck,el('span','','修改生效日期')),from,
-      add(el('label','check-row'),toCheck,el('span','','修改失效日期')),to
+      add(el('label','check-row'),permanentCheck,el('span','','设为长期有效')),
+      add(el('label','check-row'),toCheck,el('span','','指定失效日期')),to
     ),async()=>{
-      if(!fromCheck.checked&&!toCheck.checked)throw new Error('请选择要修改的日期。');
+      if(!fromCheck.checked&&!toCheck.checked&&!permanentCheck.checked)throw new Error('请选择要修改的日期。');
       const changes={};
       if(fromCheck.checked)changes.validFrom=value.validFrom;
-      if(toCheck.checked)changes.validTo=value.validTo;
+      if(permanentCheck.checked)changes.validTo='';
+      else if(toCheck.checked)changes.validTo=value.validTo;
       if(await batch('dates',changes)===false)throw new Error(error.textContent || '修改失败，请重试。');
     },'应用到所选资料');
   }
@@ -269,6 +278,20 @@ export function renderKnowledgeManager(ui) {
     }
     return box;
   }
+  function importDialog() {
+    const options=el('div','kb-import-options');
+    for(const [title,description,action] of [
+      ['上传文件','选择一个或多个文件，统一设置分类、适用范围和文件夹。',()=>uploadFiles(currentFolder())],
+      ['导入网页链接','读取单篇网页或公众号文章，预览正文后再导入。',importKnowledgeLink],
+      ['批量导入网站','扫描网站或栏目，勾选需要的文章后批量导入。',importWebsite],
+      ...(ui.importKnowledge?[['导入文本 / JSON','TXT 或 Markdown 打开编辑；JSON 可批量导入，下一步可下载模板。',ui.importKnowledge]]:[]),
+    ]){
+      const choice=button('',()=>{dialog.close();action();},'kb-import-choice');
+      choice.append(el('strong','',title),el('span','',description));
+      options.append(choice);
+    }
+    openDialog('导入资料',stack(el('p','muted','选择资料来源，导入后请核对内容并发布。'),options));
+  }
   function render() {
     if(disposed)return;
     const active=document.activeElement;
@@ -276,10 +299,9 @@ export function renderKnowledgeManager(ui) {
     const cursor=searchFocused?active.selectionStart:null;
     content.replaceChildren();
     const header=el('div','section-heading kb-manager-heading'),actions=el('div','actions');
-    header.append(add(el('div'),el('h1','','知识库'),el('p','','按文件夹和校级、院级、专业范围管理资料。')));
+    header.append(add(el('div'),el('h1','','知识库'),el('p','','按文件夹、业务分类和校级、院级、专业范围管理资料。')));
     for(const [label,callback,style] of [
-      ['新增文字',()=>editKnowledge(), 'secondary'],['链接导入',()=>importKnowledgeLink(),'secondary'],
-      ['网站批量导入',()=>importWebsite(),'secondary'],['批量上传',()=>uploadFiles(currentFolder()),''],
+      ['新增文字',()=>editKnowledge(),'secondary'],['导入资料',importDialog,''],
       ['刷新数据',()=>void reload(),'subtle'],
     ]){const control=button(label,callback,style);control.disabled=busy;actions.append(control);}
     header.append(actions);content.append(header);
@@ -298,7 +320,7 @@ export function renderKnowledgeManager(ui) {
     search.type='search';search.placeholder='搜索资料名称、分类或来源';search.value=filters.query;
     search.setAttribute('aria-label','搜索知识库资料');search.disabled=busy;
     search.addEventListener('input',()=>changeFilter('query',search.value));
-    const categoryNames=['通知','竞赛','通讯录','办事流程','常见问题'];
+    const categoryNames=knowledgeCategories;
     const changed=(name)=>value=>changeFilter(name,value);
     const filterFields=el('div','kb-manager-filters');
     const colleges=[...new Set(data.documents.map(item=>item.college).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
@@ -309,12 +331,11 @@ export function renderKnowledgeManager(ui) {
       field('发布状态',filters,'status',{options:[['','全部状态'],['published','已发布'],['draft','待发布'],['processing','处理中'],['failed','处理失败']],change:changed('status')}),
       field('有效期状态',filters,'validity',{options:[['','全部有效期'],['current','生效中'],['expired','已失效'],['permanent','长期有效'],['upcoming','未生效']],change:changed('validity')}),
       field('学院 / 学部',filters,'college',{options:[['','全部学院'],...colleges],change:changed('college')}),
-      field('专业',filters,'major',{options:[['','全部专业'],...majors],change:changed('major')}),
-      field('资料形式',filters,'kind',{options:[['','全部形式'],['file','文件资料'],['text','文字资料']],change:changed('kind')})
+      field('专业',filters,'major',{options:[['','全部专业'],...majors],change:changed('major')})
     );
     for(const control of filterFields.querySelectorAll('select'))control.disabled=busy;
     const reset=button('清除筛选',()=>{
-      Object.assign(filters,{folder:'all',level:'',education:'',query:'',category:'',status:'',validity:'',college:'',major:'',kind:''});
+      Object.assign(filters,{folder:'all',level:'',education:'',query:'',category:'',status:'',validity:'',college:'',major:''});
       selected.clear();pageIndex=0;batchResult=null;render();
     },'subtle small');
     reset.disabled=busy;
@@ -325,15 +346,6 @@ export function renderKnowledgeManager(ui) {
     main.append(selectionToolbar(items));
     if(batchResult)main.append(renderResult());
     main.append(renderTable(items));
-    const extraActions=el('div','actions');
-    if(ui.importKnowledge)extraActions.append(button('批量导入文字',()=>ui.importKnowledge(),'secondary small'));
-    if(ui.downloadTemplate)extraActions.append(button('下载文字模板',()=>ui.downloadTemplate(),'secondary small'));
-    if(extraActions.childElementCount){
-      const extras=el('details','kb-manager-extras');
-      extras.append(el('summary','','更多导入方式'),extraActions);
-      for(const control of extraActions.querySelectorAll('button'))control.disabled=busy;
-      main.append(extras);
-    }
     layout.append(main);content.append(layout);
     if(searchFocused){search.focus();search.setSelectionRange(cursor,cursor);}
   }

@@ -77,3 +77,56 @@ test('local file upload indexes a draft, publishes it by scope and preserves the
   assert.equal((await request(document,'DELETE')).status,204);
   assert.equal((await request(document+'/download')).status,404);
 });
+
+
+test('a campus exam file remains retrievable among many uploaded notices', {timeout:120000}, async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'counselor-exam-library-'));
+  const server=createServer({dataFile:join(directory,'agents.json'),env:{},
+    upstreamFetch:async()=>assert.fail('Campus evidence must precede public search')});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    await rm(directory,{force:true,recursive:true});
+  });
+  const base='http://127.0.0.1:'+server.address().port;
+  async function upload(title,content){
+    const form=new FormData();
+    form.set('file',new Blob([content],{type:'text/plain'}),title+'.txt');
+    form.set('metadata',JSON.stringify({title,category:'通知公告与活动信息',
+      school:'华中师范大学',scopeLevel:'school',enabled:true}));
+    const response=await fetch(base+'/api/file-knowledge/documents',{method:'POST',body:form});
+    assert.equal(response.status,201);
+    return (await response.json()).document.id;
+  }
+  const target=await upload('2026级新生入学体检安排',
+    '2026级新生入学体检：请按学院通知的时间到校医院报到，携带身份证和体检表。');
+  for(let index=0;index<21;index++)await upload('2026级新生入学通知'+index,
+    '新生入学通知：请查看报到登记、宿舍入住、校园卡领取和迎新活动安排。');
+  let documents;
+  for(let attempt=0;attempt<300;attempt++){
+    const response=await fetch(base+'/api/file-knowledge/documents');
+    documents=(await response.json()).documents;
+    if(documents.length===22&&documents.every(doc=>['DONE','FAIL'].includes(doc.processing.run)))break;
+    await delay(250);
+  }
+  assert.equal(documents.length,22);
+  assert.ok(documents.every(doc=>doc.processing.run==='DONE'),JSON.stringify(documents.filter(doc=>doc.processing.run!=='DONE')));
+  for(const doc of documents){
+    const response=await fetch(base+'/api/file-knowledge/documents/'+doc.id,{
+      method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true}),
+    });
+    assert.equal(response.status,200);
+  }
+  const question='新生体检需要做什么工作？';
+  const response=await fetch(base+'/api/run',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({agentId:'counselor',question,profile:{}}),
+  });
+  assert.equal(response.status,200);
+  const answer=await response.json();
+  assert.equal(answer.route,'knowledge');
+  assert.equal(answer.question,question);
+  assert.ok(answer.sources.some(source=>source.documentId===target));
+  assert.match(answer.answer,/校医院/);
+  assert.ok(!answer.webSearch);
+});

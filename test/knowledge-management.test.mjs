@@ -61,6 +61,11 @@ test('folders persist and mixed bulk operations report failures, preserve scope 
   assert.equal(snapshot.documents.find(doc=>doc.id===file.id).validTo,'2025-05-31');
   assert.equal(snapshot.documents.find(doc=>doc.id===file.id).college,'人工智能教育学部');
   assert.equal(snapshot.documents.find(doc=>doc.id===future.id).folderId,'');
+  const permanent=(await req('knowledge-management/batch','POST',{
+    items:[{kind:'file',id:file.id}],action:'dates',validTo:'',
+  })).data;
+  assert.equal(permanent.success,1);
+  assert.equal((await req('knowledge-management')).data.documents.find(doc=>doc.id===file.id).validTo,'');
   assert.equal((await req('knowledge-management/batch','POST',{items:[chosen[0],chosen[0]],action:'delete'})).status,400);
   await new Promise(resolve=>server.close(resolve));await start();
   assert.equal((await req('knowledge-management')).data.folders.length,2);
