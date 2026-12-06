@@ -12,7 +12,8 @@ test('migration assigns folder categories, unfiles records, and backs up origina
   const retained = {id:'department',name:'人工智能教育学部',parentId:''};
   const file = {id:'file-1',title:'奖学金办法',category:'通知',folderId:folder.id,source:'original.pdf'};
   const text = {id:'text-1',title:'本科生个人课表查询（智慧教务）',category:'办事流程',folderId:'',content:'保留正文'};
-  const workspace = {knowledge:[text],settings:{school:'测试大学'},runs:[]};
+  const departmentText = {id:'text-2',title:'现任领导-华中师范大学人工智能教育学部',category:'通知',folderId:retained.id,content:'学部领导信息'};
+  const workspace = {knowledge:[text,departmentText],settings:{school:'测试大学'},runs:[]};
   try {
     mkdirSync(join(data,'file-knowledge'));
     writeFileSync(join(data,'knowledge-folders.json'),JSON.stringify([folder,retained]));
@@ -29,6 +30,8 @@ test('migration assigns folder categories, unfiles records, and backs up origina
     assert.equal(files[0].source,'original.pdf');
     assert.equal(migrated.knowledge[0].category,'学业发展与科研创新');
     assert.equal(migrated.knowledge[0].content,'保留正文');
+    assert.equal(migrated.knowledge[1].category,'学生事务与生活服务');
+    assert.equal(migrated.knowledge[1].folderId,retained.id);
     assert.deepEqual(JSON.parse(readFileSync(join(data,'knowledge-folders.json'))),[retained]);
     const backup=readdirSync(data).find(name=>name.startsWith('category-migration-backup-'));
     assert.ok(backup);
