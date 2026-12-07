@@ -115,3 +115,24 @@ test('a failed article import does not stop others and can be retried',async()=>
   importer.import(id,{ids:failed,metadata});
   assert.deepEqual((await waitFor(()=>importer.status(id),'done')).summary,{success:1,skipped:0,failed:0});
 });
+
+test('scans discovered pages concurrently without exceeding the page limit',async()=>{
+  let active=0, peak=0;
+  const importer=createWebsiteImporter({list:()=>({documents:[]})},{pause:0,readResource:async source=>{
+    active++;
+    peak=Math.max(peak,active);
+    try {
+      await delay(40);
+      const body=source.endsWith('/')
+        ? Array.from({length:6},(_,index)=>`<a href="/article-${index}.htm">文章 ${index}</a>`).join('')
+        : '<article><h1>文章</h1><p>这是一篇可导入的正文资料。</p></article>';
+      return htmlResource(source,body);
+    } finally { active--; }
+  }});
+  const {id}=importer.start({url:'https://campus.example/',maxPages:5,depth:1});
+  const result=await waitFor(()=>importer.status(id),'ready');
+  assert.equal(result.processed,5);
+  assert.equal(result.items.length,4);
+  assert.equal(result.limitReached,true);
+  assert(peak>1,'正文页面应并发读取');
+});

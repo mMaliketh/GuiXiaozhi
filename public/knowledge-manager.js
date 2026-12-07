@@ -286,7 +286,10 @@ export function renderKnowledgeManager(ui) {
       ['批量导入网站','扫描网站或栏目，勾选需要的文章后批量导入。',importWebsite],
       ...(ui.importKnowledge?[['导入文本 / JSON','TXT 或 Markdown 打开编辑；JSON 可批量导入，下一步可下载模板。',ui.importKnowledge]]:[]),
     ]){
-      const choice=button('',()=>{dialog.close();action();},'kb-import-choice');
+      const choice=button('',()=>{
+        dialog.addEventListener('close',()=>queueMicrotask(action),{once:true});
+        dialog.close();
+      },'kb-import-choice');
       choice.append(el('strong','',title),el('span','',description));
       options.append(choice);
     }

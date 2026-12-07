@@ -114,6 +114,8 @@ export function openWebsiteImport(ui) {
       results.append(details);
     }
     if (job.error) results.append(el('p','error-text',job.error));
+    if (job.state==='ready' && !job.discovered && failures.length) results.append(el('p','error-text',
+      '没有读到可导入的网页。请展开上方失败记录核对网址；如果网站限制外部访问，可下载资料后使用“上传文件”。'));
     if (job.summary) results.append(el('p','website-summary',
       '本批成功 '+job.summary.success+' 条，跳过 '+job.summary.skipped+' 条，失败 '+job.summary.failed+' 条。成功资料已完成解析，可到知识库列表核对并发布。'));
     const search = el('input');
@@ -202,9 +204,13 @@ export function openWebsiteImport(ui) {
     event.preventDefault();
     void act(async()=>{
       lockConfig(true);
+      results.replaceChildren(el('p','website-hint','正在创建扫描任务…'));
       try {
         job=await api('file-knowledge/websites','POST',options);
         selected.clear();remember(job.id);configDetails.open=false;render();void update();
+      } catch (reason) {
+        results.replaceChildren();
+        throw reason;
       } finally {lockConfig(['scanning','importing'].includes(job?.state));}
     });
   });
