@@ -1,5 +1,5 @@
 const dayMilliseconds = 86400000;
-const pieColors = ['#357ec2','#43a89d','#697fca','#d59a51','#789abb','#8a789a'];
+const pieColors = ['#357ec2','#43a89d','#697fca','#d59a51','#789abb','#8a789a','#c06e79','#70a36a'];
 let chartSerial = 0;
 
 export const datePresets = [
