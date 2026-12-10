@@ -2,7 +2,7 @@ export function openWebsiteImport(ui) {
   const {api,el,add,button,stack,grid,field,knowledgeScopeFields,blankKnowledge,categoryNames,
     validityFields,openDialog,dialog,onImported} = ui;
   const options = {url:'',scope:'site',depth:3,maxPages:150};
-  const metadata = {...blankKnowledge(),category:categoryNames[7],enabled:false};
+  const metadata = {...blankKnowledge(),category:"__auto__",enabled:false};
   const selected = new Set();
   const root = el('div','website-import');
   const error = el('p','error-text');
@@ -27,7 +27,7 @@ export function openWebsiteImport(ui) {
   let controlsLocked = false;
   let lastState;
   const metadataFields = stack(
-    field('资料分类',metadata,'category',{options:categoryNames}),ui.folderField?.(metadata),knowledgeScopeFields(metadata,{requireSelection:true}),
+    field('资料分类',metadata,'category',{options:[['__auto__','智能识别（可人工修改）'],...categoryNames]}),ui.folderField?.(metadata),knowledgeScopeFields(metadata,{requireSelection:true}),
     validityFields(metadata)
   );
   const editable = entry => entry.status === 'ready';

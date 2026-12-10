@@ -13,14 +13,56 @@
 .answer-citation-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .answer-citation-icon{flex:none;font-size:12px;line-height:1}
 .citation-tooltip{
-  position:fixed;z-index:1000;box-sizing:border-box;width:min(350px,calc(100vw - 24px));
+  position:fixed;z-index:1000;box-sizing:border-box;width:min(420px,calc(100vw - 24px));
   padding:14px 15px;border:1px solid #d7e5f0;border-radius:12px;background:#fff;color:#31536f;
   box-shadow:0 10px 36px #183f6528;text-align:left;font-size:12px;line-height:1.65;
 }
 .citation-tooltip[hidden]{display:none}
 .citation-tooltip-title{display:block;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .citation-tooltip-meta{display:block;color:#71899e;font-size:11px;margin-top:5px}
-.citation-tooltip-excerpt{margin:9px 0!important;white-space:pre-wrap;overflow-wrap:anywhere;color:#536f86;max-height:190px;overflow:auto}
+.citation-tooltip-excerpt{margin:9px 0!important;white-space:normal;overflow-wrap:anywhere;color:#536f86;max-height:260px;overflow-y:auto;overflow-x:hidden;min-width:0}
 .citation-tooltip-action{display:block;border-top:1px solid #edf2f6;padding-top:8px;color:#2b7fb8;font-size:11px}
 @media(max-width:720px){.markdown-body .answer-citation{max-width:11em;font-size:10px}}
 @media(prefers-reduced-motion:reduce){.markdown-body .answer-citation{transition:none}}
+
+.citation-evidence-block+.citation-evidence-block{border-top:1px solid #e4edf5;margin-top:10px;padding-top:9px}
+.citation-evidence-page{display:block;color:#71899e;font-size:11px;font-weight:600;margin-bottom:5px}
+.citation-evidence-body p{margin:4px 0;line-height:1.55}
+.citation-evidence-body h1,.citation-evidence-body h2,.citation-evidence-body h3,.citation-evidence-body h4,.citation-evidence-body h5,.citation-evidence-body h6{font-size:12px;line-height:1.5;margin:6px 0;color:#224c70}
+.citation-evidence-body ul,.citation-evidence-body ol{padding-left:18px;margin:5px 0}
+.citation-evidence-body table{display:table;width:100%;min-width:0;max-width:100%;table-layout:fixed;overflow:visible;border-collapse:collapse;margin:6px 0;font-size:11px;white-space:normal}
+.citation-evidence-body th,.citation-evidence-body td{padding:5px 7px;border:1px solid #d8e5ef;vertical-align:top;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.citation-evidence-body th{background:#edf5fb;color:#31536f}
+.citation-evidence-body .citation-reflow-table td,.citation-evidence-body .citation-reflow-table th{white-space:pre-line;overflow-wrap:anywhere;word-break:normal}
+.citation-evidence-body .citation-reflow-table td[rowspan],.citation-evidence-body .citation-reflow-table th[rowspan]{vertical-align:middle}
+.citation-uncertain-table{margin:7px 0;padding:9px 10px;background:#f4f8fb;border:1px solid #d8e5ef;border-radius:7px;max-width:100%}
+.citation-evidence-body .citation-uncertain-table .citation-layout-note{font-size:11px;color:#765924;line-height:1.55;margin:0 0 6px}
+.citation-evidence-body .citation-uncertain-table ul{margin:0;padding-left:16px}
+.citation-evidence-body .citation-uncertain-table li{margin:4px 0;line-height:1.55;overflow-wrap:anywhere}
+.citation-table-records{display:grid;gap:7px;margin:5px 0}
+.citation-table-records dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:4px 10px;margin:0;padding:8px;border:1px solid #d8e5ef;border-radius:6px;background:#f9fcfe}
+.citation-table-records dt{color:#416582;font-weight:600;overflow-wrap:anywhere}
+.citation-table-records dd{margin:0;min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+.citation-evidence-body pre{white-space:pre-wrap}
+
+.citation-evidence-block,.citation-evidence-body,.citation-evidence-body pre,.citation-evidence-body code{min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap}
+.citation-evidence-body{white-space:normal}
+
+/* Once-per-document sources, separated from the answer body. */
+.answer-citation-footer{border-top:1px solid #e2edf5;padding-top:10px;margin-top:14px;min-width:0}
+.answer-citation-heading{display:block;margin-bottom:6px;font-size:12px;color:#668caa;line-height:1.5}
+.answer-citation-list{display:flex;flex-wrap:wrap;gap:6px 8px;min-width:0}
+.markdown-body .answer-citation-list .answer-citation{margin:0;top:0;max-width:min(27em,100%);padding:3px 8px}
+.citation-tooltip-action a{color:inherit;text-decoration:underline}
+
+/* Compact inline reference numbers jump to the unique source at the end. */
+.markdown-body .answer-reference-group{font-size:.78em;vertical-align:super;line-height:0;color:#347eb6;white-space:nowrap;margin-left:.12em}
+.markdown-body .answer-reference{color:#347eb6;text-decoration:none;font-weight:500;cursor:pointer;white-space:nowrap}
+.markdown-body .answer-reference:hover,.markdown-body .answer-reference:focus-visible{color:#185786;text-decoration:underline;text-underline-offset:2px}
+.markdown-body .answer-reference:focus-visible{outline:1px solid #87b5da;outline-offset:2px;border-radius:2px}
+.answer-citation-entry{display:inline-flex;min-width:0;width:max-content;max-width:min(27em,100%);font-size:11px;border-radius:6px;scroll-margin:12px}
+.markdown-body .answer-citation-entry .answer-citation{max-width:100%}
+@media(max-width:720px){.answer-citation-entry{font-size:10px}}
+.answer-citation-entry.is-reference-target{outline:2px solid #80b5dc;outline-offset:2px}
+.answer-citation-entry.is-reference-target .answer-citation{background:#e0f0ff;border-color:#80b5dc}
+.answer-citation-number{font-weight:650;flex:none;color:#286b9f}

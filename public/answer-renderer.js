@@ -5,7 +5,8 @@ import {enhanceCitations} from './citations.js';
 export function renderAnswer(value,className='',sources=[]){
   const root=document.createElement('div');root.className=['markdown-body',className].filter(Boolean).join(' ');
   const text=String(value??'').replace(/^[\u200B\uFEFF]+/,'');
-  const fragment=DOMPurify.sanitize(marked.parse(text,{gfm:true,breaks:true}),{
+  const purifier=typeof DOMPurify.sanitize==='function'?DOMPurify:DOMPurify(document.defaultView);
+  const fragment=purifier.sanitize(marked.parse(text,{gfm:true,breaks:true}),{
     RETURN_DOM_FRAGMENT:true,
     ALLOWED_TAGS:['p','br','strong','b','em','i','del','h1','h2','h3','h4','h5','h6','ul','ol','li','blockquote','pre','code','table','thead','tbody','tr','th','td','hr','a','sup','sub'],
     ALLOWED_ATTR:['href','title','colspan','rowspan','start'],

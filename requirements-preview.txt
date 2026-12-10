@@ -1,0 +1,3 @@
+# Optional geometry-aware PDF preview; without it, ambiguous tables use a safe
+# reflowed evidence list instead of guessing merged-cell relationships.
+pdfplumber==0.11.11

@@ -1,3 +1,5 @@
+import {formatEvidenceExcerpt} from './evidence-format.js';
+import {renderGovernanceConfig} from './governance-config-ui.js';
 import {renderAnswer} from './answer-renderer.js';
 import {readChatRun, createAnswerReveal, studentReplyPresentation} from './chat-stream.js';
 import {activityDates,datePresets,distributionChart,trendChart} from './activity.js';
@@ -24,6 +26,7 @@ const nodeIcons = { start: '▷', retrieve: '▤', agent: '✦', parallel: '◇'
 const defaults = { temperature: 0.3, maxTokens: 2048, historyTurns: 5, topK: 5, threshold: 0.08, offTopicMode: 'brief' };
 let state = { providers: [], agents: [], workspace: { settings: {}, specialists: [], workflows: [], knowledge: [] } };
 let view = 'chat';
+let managementApplication=sessionStorage.getItem('guixiaozhi.management.application')==='governance'?'governance':'student';
 let agentDraft, agentBaseline;
 let agentSaving = false;
 let flowId, nodeId, flowDrafts = new Map();
@@ -279,8 +282,8 @@ managementGroup.addEventListener('keydown',event=>{
 managementGroup.addEventListener('focusout',event=>{if(!managementGroup.contains(event.relatedTarget))setManagementMenu(false);});
 window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
 async function reloadData() {
-  const [providers, agents, workspace,fileKnowledge] = await Promise.all([api('providers'), api('agents'), api('workspace'),api('file-knowledge/status')]);
-  state = { providers, agents, workspace,fileKnowledge };
+  const [providers, agents, workspace,fileKnowledge,governance] = await Promise.all([api('providers'), api('agents'), api('workspace'),api('file-knowledge/status'),api('governance-config')]);
+  state = { providers, agents, workspace,fileKnowledge,governance };
   if (!agentDraft) {
     const selected = agents.find(a => a.id === 'counselor') || agents[0];
     if (!selected) throw new Error('找不到辅导员智能体，请重启工作台后重试。');
@@ -658,7 +661,16 @@ narrowChat.addEventListener('change',() => {
   renderHistoryVisibility();
 });
 
+function managementAppSwitch(section){
+  const row=el('div','management-app-switch');row.setAttribute('role','group');row.setAttribute('aria-label','管理应用');
+  for(const [id,label] of [['student','学生问答智能体'],['governance','知识治理智能体']]){const control=button(label,()=>{managementApplication=id;sessionStorage.setItem('guixiaozhi.management.application',id);render();},'secondary');control.setAttribute('aria-pressed',String(managementApplication===id));row.append(control);}app.append(row);
+  if(managementApplication==='governance'){
+    renderGovernanceConfig({root:app,config:state.governance,providers:state.providers,el,add,button,stack,grid,field,check,formDialog,heading,note,small,actions,badge,api,task,toast,reload:async()=>{const [governance,providers]=await Promise.all([api('governance-config'),api('providers')]);state.governance=governance;state.providers=providers;},render},section);return true;
+  }
+  return false;
+}
 function renderStudio() {
+  if(managementAppSwitch('studio'))return;
   const hero = el('section', 'hero');
   hero.append(add(el('div', 'hero-copy'), el('div', 'eyebrow', 'COUNSELOR · CAMPUS INTELLIGENCE'), el('h1', '', '智能辅导员'), el('p', '', '查通知、了解奖助与竞赛、理清办事步骤，我来帮你。')));
   hero.append(add(el('div', 'hero-stat'), el('strong', '', String(state.workspace.knowledge.filter(k => k.enabled).length+(state.fileKnowledge?.publishedDocumentCount||0))), el('span', '', '条已启用资料（文字 / 文件）')));
@@ -869,7 +881,8 @@ function chatMessage(turn, agentName) {
   }
   const display = turn.run && studentReplyPresentation(turn.run);
   const body = display ? (display.body || '本次问答未生成回复。') : turn.content;
-  item.append(turn.role === 'assistant' ? renderAnswer(body,'message-text',turn.run?.sources || []) : el('div','message-text',body));
+  const messageBody = turn.role === 'assistant' ? renderAnswer(body,'message-text',turn.run?.sources || []) : el('div','message-text',body);
+  item.append(messageBody);
   if (turn.notice) item.append(small(turn.notice));
   if (!turn.run) return item;
   const run = turn.run;
@@ -918,7 +931,9 @@ function chatMessage(turn, agentName) {
   updateRatings();
   meta.append(...ratings.map(({control}) => control));
   item.append(meta);
-  if (sources.length) {
+  // The answer footer already contains every cited source once. Keep the
+  // existing expandable panel only for retrieved-but-not-cited material.
+  if (sources.length && !messageBody.querySelector('.answer-citation-footer')) {
     const groups=groupSources(sources,turn.content);
     const referenced=groups.filter(group=>group.referenced);
     const visible=referenced.length?referenced:groups;
@@ -1085,7 +1100,7 @@ function sourcesView(run) {
   for (const group of referenced.length?referenced:groups) {
     const matched=group.referenced?group.referencedSources:group.sources;
     const pages=[...new Set(matched.flatMap(source=>source.pages || (source.page?[source.page]:[])))].sort((a,b)=>a-b);
-    const excerpts=[...new Set(matched.map(source=>source.excerpt || source.summary || '').filter(Boolean))];
+    const excerpts=[...new Set(matched.flatMap(source=>{const parts=source.sourceType==='webpage'&&source.contextPassages?.length?source.contextPassages:source.passages;return parts?.length?parts.map(part=>(part.page?'【原文第 '+part.page+' 页】\n\n':'')+formatEvidenceExcerpt(part.excerpt,source,part)):[formatEvidenceExcerpt(source.excerpt||source.summary||'',source)];}).filter(Boolean))];
     const box=add(el('div','source-card'),el('strong','',group.title),
       badge(group.kind==='file'?'文件资料':group.kind==='web'?'网页来源':'文字资料','neutral'),
       pages.length&&small('原文件第 '+pages.join('、')+' 页'),
@@ -1094,7 +1109,7 @@ function sourcesView(run) {
     if(group.sourceUrl)controls.append(link('打开原文 ↗',group.sourceUrl));
     if(group.downloadUrl)controls.append(link('下载文件',group.downloadUrl));
     if(controls.childNodes.length)box.append(controls);
-    if(excerpts.length)box.append(details('查看对应原文片段',renderAnswer(excerpts.join('\n\n'))));
+    if(excerpts.length)box.append(details(matched.some(source=>source.contextComplete)?'查看原文上下文':'查看对应原文片段',renderAnswer(excerpts.join('\n\n'))));
     list.append(box);
   }
   return list;
@@ -1165,6 +1180,7 @@ function flowDraft() {
   return flowDrafts.get(flowId);
 }
 function renderWorkflows() {
+  if(managementAppSwitch('workflows'))return;
   app.append(heading('工作流', '把检索、判断与协作智能体连成一条可重复执行的流程。', button('＋ 新建工作流', newWorkflow, '')));
   if (!state.workspace.workflows.length) { app.append(empty('还没有工作流', '创建一条流程，再回到工作台将它绑定到辅导员智能体。', button('新建工作流', newWorkflow, ''))); return; }
   const list = el('aside', 'card list-panel');
@@ -1252,6 +1268,7 @@ function newWorkflow() {
   }, '创建工作流');
 }
 function renderTeam() {
+  if(managementAppSwitch('team'))return;
   app.append(heading('协作团队', '为辅导员配置专业分工，在工作流中按顺序或并行调用。', button('＋ 添加协作智能体', () => editSpecialist(), '')));
   app.append(note('协作智能体属于同一个辅导员应用。只有加入工作流的成员才会参与回答；「跟随主智能体」会使用主智能体的模型和生成参数。'));
   const list = el('div', 'grid three spaced');
@@ -1423,7 +1440,7 @@ function importKnowledgeLink() {
   }
 
   function showPreview(result) {
-    const metadata = {...blankKnowledge(), title:result.title, category:knowledgeCategories[7], enabled:false};
+    const metadata = {...blankKnowledge(), title:result.title, category:"__auto__", enabled:false};
     page = {previewId:result.previewId, metadata};
     const title = field('资料名称', metadata, 'title', {required:true, maxLength:160});
     const preview = field('正文预览', {text:result.text}, 'text', {rows:8});
@@ -1431,7 +1448,7 @@ function importKnowledgeLink() {
     const source = link('打开原文 ↗', result.source);
     content.replaceChildren(stack(
       note('核对正文后导入。导入完成后，可在资料列表中发布。'),
-      grid(title, field('资料分类', metadata, 'category', {options:categoryNames})),
+      grid(title, field('资料分类', metadata, 'category', {options:[['__auto__','智能识别（可人工修改）'],...categoryNames]})),
       knowledgeFolderField(metadata),
       knowledgeScopeFields(metadata,{requireSelection:true}), source, preview,
       result.truncated && small('这里显示正文开头，导入时保留完整提取内容。')
@@ -1474,14 +1491,14 @@ function uploadKnowledgeFiles(folderId) {
   const picker=el('input');picker.type='file';picker.multiple=true;
   picker.accept='.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.html,.png,.jpg,.jpeg,.tif,.tiff';
   picker.setAttribute('aria-label','选择资料文件，可多选');
-  const value={...blankKnowledge(),category:knowledgeCategories[7],enabled:false,allowDownload:false};
+  const value={...blankKnowledge(),category:"__auto__",enabled:false,allowDownload:false};
   if(knowledgeFolders.some(folder=>folder.id===folderId))value.folderId=folderId;
   const uploaded=new Set();
   const progress=el('div');progress.setAttribute('role','status');
   picker.addEventListener('change',()=>{uploaded.clear();progress.replaceChildren();});
   formDialog('批量上传资料',stack(
-    note('可同时选择多个文件。统一设置分类、适用范围和文件夹，上传后自动解析，核对后发布。'),picker,
-    grid(field('资料分类',value,'category',{options:categoryNames}),knowledgeFolderField(value)),
+    note('可同时选择多个文件。统一设置分类、适用范围和文件夹，上传后自动加工、审核和建立索引，核对后发布。手动指定的分类与有效期优先。'),picker,
+    grid(field('资料分类',value,'category',{options:[['__auto__','智能识别（可人工修改）'],...categoryNames]}),knowledgeFolderField(value)),
     knowledgeScopeFields(value),knowledgeExtraFields(value),details('原文件下载权限',stack(check('允许学生从回答引用中下载原文件',value,'allowDownload'),note('默认关闭。关闭后回答不显示下载链接，直接访问下载地址也会被拒绝。'))),progress
   ),async()=>{
     const files=[...picker.files];
@@ -1528,7 +1545,7 @@ async function viewFileKnowledgeChunks(item,page=1){
   try{
     const data=await api('file-knowledge/documents/'+item.id+'/chunks?page='+page);
     const root=stack(note(item.title+' · 第'+page+'页，每页最多20段；请检查电话、日期、表格与上下文。'));
-    for(const chunk of data.chunks||[])root.append(add(el('article','source-card'),chunk.page>0&&badge('原文件第 '+chunk.page+' 页','neutral'),chunk.kind==='verified'&&badge('人工核对表格','neutral'),renderAnswer(chunk.content||'暂无文本')));
+    for(const chunk of data.chunks||[])root.append(add(el('article','source-card'),chunk.page>0&&badge('原文件第 '+chunk.page+' 页','neutral'),chunk.kind==='verified'&&badge('人工核对表格','neutral'),renderAnswer(formatEvidenceExcerpt(chunk.content||'暂无文本',item,chunk))));
     if(!(data.chunks||[]).length)root.append(note('暂时没有分块，请等待解析完成或查看处理错误。'));
     root.append(actions(page>1&&button('上一页',()=>void viewFileKnowledgeChunks(item,page-1),'secondary'),page*20<data.total&&button('下一页',()=>void viewFileKnowledgeChunks(item,page+1),'secondary')));
     openDialog('查看资料内容',root);
@@ -1540,12 +1557,13 @@ function recommendedQuestionField(value) {
     maxLength:120, help:'选填。请先核对原文，确认这份资料能直接回答该问题。清空后可撤下推荐。',
   });
 }
-function knowledgeFields(value) {
-  return stack(grid(field('资料名称',value,'title',{required:true,maxLength:160}),field('资料分类',value,'category',{options:categoryNames})),knowledgeFolderField(value),knowledgeScopeFields(value),field('知识正文',value,'content',{required:true,rows:6,maxLength:50000}),recommendedQuestionField(value),knowledgeExtraFields(value),check('启用此条知识',value,'enabled'));
+function knowledgeFields(value,allowAuto=false) {
+  return stack(grid(field('资料名称',value,'title',{required:true,maxLength:160}),field('资料分类',value,'category',{options:allowAuto?[['__auto__','智能识别（可人工修改）'],...categoryNames]:categoryNames})),knowledgeFolderField(value),knowledgeScopeFields(value),field('知识正文',value,'content',{required:true,rows:6,maxLength:50000}),recommendedQuestionField(value),knowledgeExtraFields(value),check('启用此条知识',value,'enabled'));
 }
 function editKnowledge(existing, imported) {
   const value = clone(existing || imported || blankKnowledge());
-  formDialog(existing ? '编辑知识条目' : '新增知识条目', knowledgeFields(value), async () => {
+  if(!existing&&!imported)value.category='__auto__';
+  formDialog(existing ? '编辑知识条目' : '新增知识条目', knowledgeFields(value,!existing), async () => {
     const record = await api(existing ? 'knowledge/' + existing.id : 'knowledge', existing ? 'PUT' : 'POST', value);
     if (existing) state.workspace.knowledge = state.workspace.knowledge.map(k => k.id === record.id ? record : k); else state.workspace.knowledge.push(record);
     await refreshKnowledgeView(); toast('知识条目已保存。');

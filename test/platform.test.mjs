@@ -35,6 +35,14 @@ const agent = {
 
 const conversation = [{ role: 'user', content: '你好' }];
 
+test('document preview module is served as browser JavaScript',async t=>{
+  const request=await (await fixture(t))();
+  const response=await request('/document-preview.js');
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/^text\/javascript/);
+  assert.match(await response.text(),/export function appendLayoutBlocks/);
+});
+
 async function postChat(request, draft, messages = conversation) {
   return request('/api/chat', 'POST', { agent: draft, messages });
 }

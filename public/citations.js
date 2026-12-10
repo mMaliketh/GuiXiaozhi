@@ -1,7 +1,11 @@
 import {marked} from './vendor/marked.esm.js';
+import createPurifier from './vendor/purify.es.mjs';
+import {formatEvidenceExcerpt} from './evidence-format.js';
+import {appendLayoutBlocks,isFilePreview,layoutBlocks} from './document-preview.js';
 
 const citationPattern = /\[(\d{1,3}(?:\s*[,，]\s*\d{1,3})*)\]/g;
 const tooltipStates = new WeakMap();
+let citationSequence=0;
 
 function webUrl(value) {
   try {
@@ -20,6 +24,9 @@ export function sourceDownloadUrl(value) {
 
 function sourceIdentity(source) {
   const target = sourceTarget(source);
+  // Distinct attachments may share the publishing page. Do not merge their
+  // document identities just because neither permits downloading the file.
+  if (source.sourceType === 'file' && source.documentId) return 'file:' + source.documentId;
   if (target.kind === 'web' && target.sourceUrl) {
     const url = new URL(target.sourceUrl);
     url.hash = '';
@@ -126,6 +133,66 @@ function tooltipState(doc) {
   return state;
 }
 
+// The preview is document reading, not another relevance-ranked search. Use the
+// governed index snapshot in its original order, including adjacent pages.
+function ordinalOf(part,source){
+  if(Number.isInteger(part.ordinal)&&part.ordinal>=0)return part.ordinal;
+  const prefix=source.documentId?source.documentId+'-':'';
+  const suffix=prefix&&String(part.id||'').startsWith(prefix)?String(part.id).slice(prefix.length):'';
+  return /^\d{1,5}$/.test(suffix)?Number(suffix):null;
+}
+function endsInHeading(text){
+  const line=String(text||'').trim().split('\n').at(-1)?.trim()||'';
+  const plain=line.replace(/^\*\*(.*?)\*\*$/,'$1').replace(/^#{1,6}\s+/,'');
+  if(/^#{1,6}\s+\S/.test(line))return true;
+  return plain.length<=38&&!/[。；！？,;!?]/.test(plain)&&/^(?:[一二三四五六七八九十百]+[、．.]|[（(][一二三四五六七八九十百]+[）)]|第[一二三四五六七八九十百\d]+[章节条])\s*\S/.test(plain);
+}
+function orderedContext(parts,source,complete){
+  const ordered=parts.map((part,index)=>({...part,position:index,ordinal:ordinalOf(part,source),excerpt:formatEvidenceExcerpt(part.excerpt,source,part)})).filter(part=>part.excerpt.trim()).sort((a,b)=>{
+    if(a.ordinal!==null&&b.ordinal!==null)return a.ordinal-b.ordinal;
+    return (Number(a.page)||0)-(Number(b.page)||0)||a.position-b.position;
+  });
+  const blocks=[];
+  for(const part of ordered){
+    const previous=blocks.at(-1);
+    const contiguous=Boolean(previous&&previous.lastOrdinal!==null&&part.ordinal!==null&&part.ordinal===previous.lastOrdinal+1);
+    if(contiguous&&part.page===previous.page&&part.kind===previous.kind){previous.excerpt+='\n\n'+part.excerpt;previous.lastOrdinal=part.ordinal;continue;}
+    const gap=previous?(previous.lastOrdinal!==null&&part.ordinal!==null?!contiguous:Number(part.page)>Number(previous.page)+1):part.ordinal!==null&&part.ordinal>0;
+    blocks.push({...part,lastOrdinal:part.ordinal,gap,contiguous});
+  }
+  for(const [index,block] of blocks.entries()){
+    if(endsInHeading(block.excerpt)&&!blocks[index+1]?.contiguous){
+      block.headingContinuationMissing=true;
+      block.headingNote=complete?'未识别到标题后的正文，请核对原文。':'标题后的正文未包含在本次引用范围，请核对原文。';
+    }
+  }
+  return blocks;
+}
+function citationPreview(sources){
+  const passages=[];let partial=false,context=false;
+  for(const source of sources){
+    const actual=source.contextPassages?.length?source.contextPassages:null;
+    const parts=actual||(source.passages?.length?source.passages:source.previewPassages?.length?source.previewPassages:[{id:source.id,page:source.page,ordinal:source.ordinal,kind:source.kind,excerpt:source.excerpt||source.summary||''}]);
+    const complete=Boolean(actual&&source.contextComplete);
+    const ordered=orderedContext(parts,source,complete);
+    if(isFilePreview(source)){
+      const layout=source.documentPreview?.revision&&source.documentPreview.revision===source.revision?source.documentPreview.pages||[]:[];
+      const byPage=new Map(layout.map(page=>[page.page,page]));const rendered=new Set();
+      for(const part of ordered){
+        const pageLayout=byPage.get(part.page);
+        if(pageLayout?.blocks?.length){
+          if(rendered.has(part.page))continue;rendered.add(part.page);
+          // A full, version-matched display page replaces its disordered
+          // retrieval chunks. Original evidence remains in the run record.
+          const last=ordered.filter(item=>item.page===part.page).at(-1);
+          passages.push({...part,excerpt:ordered.filter(item=>item.page===part.page).map(item=>item.excerpt).join('\n\n'),layoutBlocks:pageLayout.blocks,layoutMethod:pageLayout.method,headingContinuationMissing:last?.headingContinuationMissing,headingNote:last?.headingNote});
+        }else passages.push({...part,layoutBlocks:layoutBlocks(part.excerpt)});
+      }
+    }else passages.push(...ordered);
+    context=context||Boolean(actual);partial=partial||!complete;
+  }
+  return {passages,partial,context};
+}
 function showTooltip(anchor, group, sources) {
   const doc = anchor.ownerDocument;
   const state = tooltipState(doc);
@@ -140,18 +207,46 @@ function showTooltip(anchor, group, sources) {
   title.textContent = group.title;
   const meta = doc.createElement('span');
   meta.className = 'citation-tooltip-meta';
-  const pages = [...new Set(sources.map(source => source.page).filter(page => Number(page) > 0))];
+  const pages = [...new Set(sources.flatMap(source=>source.pages?.length?source.pages:[source.page]).filter(page=>Number(page)>0))].sort((a,b)=>a-b);
   const type = group.kind === 'file' ? '文件资料' : group.kind === 'web' ? '网页来源' : '知识资料';
   meta.textContent = type + (pages.length ? ' · 第 ' + pages.join('、') + ' 页' : '') +
     (sources.some(source => source.historical) ? ' · 已失效，仅供参考' : '');
-  const excerpt = doc.createElement('p');
-  excerpt.className = 'citation-tooltip-excerpt';
-  excerpt.textContent = [...new Set(sources.map(source => String(source.excerpt || source.summary || '').trim()).filter(Boolean))]
-    .join('\n\n').slice(0,420) || '此来源没有可预览的正文片段。';
+  const excerpt = doc.createElement('div');
+  excerpt.className='citation-tooltip-excerpt';
+  const {passages,partial,context}=citationPreview(sources);
+  if(partial)meta.textContent+=' · 原文节选（部分内容）';else if(context)meta.textContent+=' · 原文上下文';
+  const seen=new Set();
+  const purifier=typeof createPurifier.sanitize==='function'?createPurifier:createPurifier(doc.defaultView);
+  for(const part of passages){
+    const text=String(part.excerpt||'').trim();const fingerprint=String(part.page||0)+'|'+text;
+    if(!text||seen.has(fingerprint))continue;seen.add(fingerprint);
+    const section=doc.createElement('section');section.className='citation-evidence-block';
+    if(part.gap){const gap=doc.createElement('span');gap.className='citation-evidence-page';gap.textContent='… 此处省略部分原文 …';section.append(gap);}
+    if(Number(part.page)>0){const page=doc.createElement('span');page.className='citation-evidence-page';page.textContent='原文第 '+part.page+' 页';section.append(page);}
+    const body=doc.createElement('div');body.className='citation-evidence-body';
+    const renderMarkdown=value=>purifier.sanitize(marked.parse(value,{gfm:true,breaks:true}),{RETURN_DOM_FRAGMENT:true,
+      ALLOWED_TAGS:['p','br','strong','b','em','i','h1','h2','h3','h4','h5','h6','ul','ol','li','blockquote','pre','code','table','thead','tbody','tr','th','td','hr','sup','sub'],
+      ALLOWED_ATTR:['colspan','rowspan','start'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false});
+    if(part.layoutBlocks?.length)appendLayoutBlocks(body,part.layoutBlocks,renderMarkdown);else body.append(renderMarkdown(text));
+    section.append(body);
+    if(part.headingContinuationMissing){const note=doc.createElement('span');note.className='citation-evidence-page';note.textContent=part.headingNote;section.append(note);}
+    excerpt.append(section);
+  }
+  if(!excerpt.childElementCount)excerpt.textContent='此来源没有可预览的正文片段。';
   const action = doc.createElement('span');
   action.className = 'citation-tooltip-action';
   action.textContent = group.kind === 'file' ? '点击来源标记下载原文件' :
     group.href ? '点击来源标记打开原文' : '已保存的知识资料';
+  const alternative = group.kind === 'file' ? group.sourceUrl : group.downloadUrl;
+  if (alternative && alternative !== group.href) {
+    const link = doc.createElement('a');
+    link.href = alternative;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = group.kind === 'file' ? '打开发布网页 ↗' : '下载已保存副本';
+    if (group.kind !== 'file') link.setAttribute('download','');
+    action.append(doc.createTextNode(' · '),link);
+  }
   state.panel.replaceChildren(title,meta,excerpt,action);
   state.panel.hidden = false;
   const box = anchor.getBoundingClientRect();
@@ -200,6 +295,29 @@ function citationBadge(doc, group, indexes) {
   return badge;
 }
 
+// Number documents by their first citation in this answer, independently of
+// underlying fragment indexes. Keep the original stored answer untouched.
+function inlineReference(doc,root,entry){
+  const link=doc.createElement('a');
+  link.className='answer-reference';
+  link.href='#'+entry.targetId;
+  link.textContent='['+entry.number+']';
+  link.setAttribute('aria-label','引用 '+link.textContent+'：'+entry.group.title+'，跳转到文末来源');
+  link.addEventListener('click',event=>{
+    event.preventDefault(); // The app uses its hash for page navigation.
+    const target=entry.target;
+    if(!target?.isConnected)return;
+    tooltipStates.get(doc)?.hide();
+    for(const previous of root.querySelectorAll('.is-reference-target'))previous.classList.remove('is-reference-target');
+    target.classList.add('is-reference-target');
+    // Focus the source container, not the tooltip-enabled file link.
+    target.focus({preventScroll:true});
+    const reduceMotion=doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    target.scrollIntoView?.({behavior:reduceMotion?'auto':'smooth',block:'center',inline:'nearest'});
+  });
+  return link;
+}
+
 export function enhanceCitations(root, sources = [], answer = '') {
   if (!sources.length) return root;
   const doc = root.ownerDocument;
@@ -209,33 +327,76 @@ export function enhanceCitations(root, sources = [], answer = '') {
   const nodes = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (!node.parentElement.closest('pre, code, a, .answer-citation')) nodes.push(node);
+    if (!node.parentElement.closest('pre, code, a, .answer-citation, .answer-citation-footer')) nodes.push(node);
   }
-  for (const node of nodes) {
-    const matches = [...node.textContent.matchAll(citationPattern)];
-    if (!matches.length) continue;
-    const fragment = doc.createDocumentFragment();
-    let offset = 0;
-    let adjacent = new Set();
-    for (const match of matches) {
-      const before = node.textContent.slice(offset,match.index);
-      fragment.append(doc.createTextNode(before));
-      if (before.trim()) adjacent = new Set();
-      const indexes = match[1].split(/[,，]/).map(value => Number(value.trim()));
-      if (indexes.some(index => !byIndex.has(index))) {
-        fragment.append(doc.createTextNode(match[0]));
-        adjacent = new Set();
-      } else {
-        const selected = new Map(indexes.map(index => [byIndex.get(index).key,byIndex.get(index)]));
-        for (const group of selected.values()) {
-          if (!adjacent.has(group.key)) fragment.append(citationBadge(doc,group,indexes.filter(index => byIndex.get(index) === group)));
-          adjacent.add(group.key);
-        }
+  const sequence=++citationSequence;
+  const referenced=new Map();
+  const indicesOf=match=>match[1].split(/[,，]/).map(value=>Number(value.trim()));
+  for(const node of nodes){
+    const text=node.textContent, matches=[...text.matchAll(citationPattern)];
+    const fragment=doc.createDocumentFragment();
+    let offset=0,changed=false;
+    for(let i=0;i<matches.length;i++){
+      const match=matches[i], first=indicesOf(match);
+      // Unknown indices are not invented or silently removed.
+      if(first.some(index=>!byIndex.has(index)))continue;
+      const start=match.index;
+      let end=start+match[0].length, indexes=[...first];
+      // Merge neighboring citation markers, including [1],[2] and [1,2].
+      // Normal sentence punctuation and text must remain untouched.
+      while(i+1<matches.length){
+        const next=matches[i+1], nextIndexes=indicesOf(next);
+        if(!/^[ \t,，]*$/u.test(text.slice(end,next.index))||nextIndexes.some(index=>!byIndex.has(index)))break;
+        indexes.push(...nextIndexes);
+        end=next.index+next[0].length;
+        i++;
       }
-      offset = match.index + match[0].length;
+      fragment.append(doc.createTextNode(text.slice(offset,start).replace(/[ \t]+$/u,'')));      const entries=new Map();
+      for(const index of indexes){
+        const group=byIndex.get(index);
+        if(!referenced.has(group.key)){
+          const number=referenced.size+1;
+          referenced.set(group.key,{group,number,targetId:'answer-source-'+sequence+'-'+number,indexes:new Set()});
+        }
+        const entry=referenced.get(group.key);
+        entry.indexes.add(index);        entries.set(group.key,entry);
+      }
+      const inline=doc.createElement('span');
+      inline.className='answer-reference-group';
+      for(const entry of entries.values()){
+        if(inline.childNodes.length)inline.append(doc.createTextNode(','));
+        inline.append(inlineReference(doc,root,entry));
+      }
+      fragment.append(inline);
+      offset=end;changed=true;
     }
-    fragment.append(doc.createTextNode(node.textContent.slice(offset)));
-    node.replaceWith(fragment);
+    if(changed){fragment.append(doc.createTextNode(text.slice(offset)));node.replaceWith(fragment);}
+  }
+  if (referenced.size) {
+    const footer = doc.createElement('div');
+    footer.className = 'answer-citation-footer';
+    const heading = doc.createElement('span');
+    heading.className = 'answer-citation-heading';
+    heading.textContent = '本次引用 · ' + referenced.size + ' 个来源';
+    const list = doc.createElement('div');
+    list.className = 'answer-citation-list';
+    for (const entry of referenced.values()) {
+      const {group,indexes,number,targetId}=entry;
+      const source=doc.createElement('div');
+      source.className='answer-citation-entry';
+      source.id=targetId;
+      source.tabIndex=-1;
+      source.setAttribute('aria-label','参考文献 ['+number+']：'+group.title);
+      const badge=citationBadge(doc,group,[...indexes]);
+      const label=doc.createElement('span');
+      label.className='answer-citation-number';
+      label.textContent='['+number+']';
+      badge.prepend(label);
+      source.append(badge);list.append(source);
+      entry.target=source;
+    }
+    footer.append(heading,list);
+    root.append(footer);
   }
   return root;
 }

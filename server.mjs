@@ -12,6 +12,8 @@ import {createFileKnowledge} from './lib/file-knowledge.mjs';
 import {createKnowledgeLinks} from './lib/knowledge-links.mjs';
 import {createWebsiteImporter} from './lib/website-import.mjs';
 import {createKnowledgeManagement} from './lib/knowledge-management.mjs';
+import {createGovernanceJobs} from './lib/knowledge-governance-jobs.mjs';
+import {createGovernanceConfig} from './lib/governance-config.mjs';
 
 const atProject = path => fileURLToPath(new URL(path, import.meta.url));
 const assets = new Map([
@@ -24,9 +26,12 @@ const assets = new Map([
   ['/activity.js', ['activity.js', 'text/javascript; charset=utf-8']],
   ['/website-import.js', ['website-import.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-manager.js', ['knowledge-manager.js', 'text/javascript; charset=utf-8']],
+  ['/governance-config-ui.js', ['governance-config-ui.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-categories.js', ['knowledge-categories.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-manager.css', ['knowledge-manager.css', 'text/css; charset=utf-8']],
   ['/citations.js', ['citations.js', 'text/javascript; charset=utf-8']],
+  ['/evidence-format.js', ['evidence-format.js', 'text/javascript; charset=utf-8']],
+  ['/document-preview.js', ['document-preview.js', 'text/javascript; charset=utf-8']],
   ['/home-questions.js', ['home-questions.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-scope.js', ['knowledge-scope.js', 'text/javascript; charset=utf-8']],
   ['/citations.css', ['citations.css', 'text/css; charset=utf-8']],
@@ -107,10 +112,12 @@ export function createServer({
   const store = openStore(dataFile);
   const connections = createConnections(configFile,env,upstreamFetch);
   const gateway = connections.gateway;
-  const workspace = openWorkspace(workspaceFile,gateway.providers);
+  const governanceConfig=createGovernanceConfig(dirname(workspaceFile));
+  const workspace = openWorkspace(workspaceFile,gateway.providers,{governanceConfig,gateway});
   let knowledgeManagement;
-  const fileKnowledge=createFileKnowledge({directory:dirname(workspaceFile),validateFolder:id=>knowledgeManagement?.validateFolder(id)});
+  const fileKnowledge=createFileKnowledge({directory:dirname(workspaceFile),governanceConfig,gateway,validateFolder:id=>knowledgeManagement?.validateFolder(id)});
   knowledgeManagement=createKnowledgeManagement({directory:dirname(workspaceFile),workspace,fileKnowledge});
+  const governanceJobs=createGovernanceJobs({knowledgeManagement,fileKnowledge,workspace,gateway,governanceConfig,directory:dirname(workspaceFile)});
   const knowledgeLinks = createKnowledgeLinks(fileKnowledge, readKnowledgePage);
   const websiteImporter = createWebsiteImporter(fileKnowledge, websiteOptions);
   const runningSessions = new Set();
@@ -152,8 +159,21 @@ export function createServer({
         const [,provider,action] = connectionRoute;
         return json(res,200,action === 'config' ? connections.save(provider,input) : await connections.test(provider,controller.signal));
       }
+      if(path==='/api/governance-config'&&method==='GET')return json(res,200,governanceConfig.snapshot());
+      if(path==='/api/governance-config/settings'&&method==='PUT')return json(res,200,governanceConfig.updateSettings(await readJson(req)));
+      const configRoute=path.match(/^\/api\/governance-config\/(agents|workflows)(?:\/([a-zA-Z0-9-]+))?$/);
+      if(configRoute){const [,resource,id]=configRoute;if(!id&&method==='POST')return json(res,201,governanceConfig.upsert(resource,null,await readJson(req)));if(id&&method==='PUT')return json(res,200,governanceConfig.upsert(resource,id,await readJson(req)));if(id&&method==='DELETE')return json(res,200,governanceConfig.remove(resource,id));}
       if (path === '/api/workspace' && method === 'GET') return json(res,200,workspace.snapshot());
-      if (path === '/api/knowledge-management' && method === 'GET') return json(res,200,knowledgeManagement.snapshot());
+      if (path === '/api/knowledge-management' && method === 'GET') return json(res,200,governanceJobs.overview(knowledgeManagement.snapshot()));
+      if(path==='/api/knowledge-governance/jobs'){
+        if(method==='POST')return json(res,202,governanceJobs.start(await readJson(req)));
+        if(method==='GET')return json(res,200,governanceJobs.latest());
+      }
+      const governanceRoute=path.match(/^\/api\/knowledge-governance\/jobs\/([a-zA-Z0-9-]+)(?:\/(apply))?$/);
+      if(governanceRoute){
+        if(!governanceRoute[2]&&method==='GET')return json(res,200,governanceJobs.status(governanceRoute[1]));
+        if(governanceRoute[2]&&method==='POST')return json(res,200,governanceJobs.apply(governanceRoute[1],await readJson(req)));
+      }
       if (path === '/api/knowledge-management/batch' && method === 'POST') return json(res,200,await knowledgeManagement.batch(await readJson(req)));
       const folderRoute=path.match(/^\/api\/knowledge-folders(?:\/([a-zA-Z0-9-]+))?$/);
       if(folderRoute){
@@ -206,7 +226,9 @@ export function createServer({
       if (path === '/api/knowledge/import' && method === 'POST') {
         const input=await readJson(req);
         if(Array.isArray(input?.items))for(const item of input.items)knowledgeManagement.validateFolder(item?.folderId);
-        return json(res,201,workspace.import(input?.items));
+        const result=workspace.import(input?.items),plan=governanceConfig.plan();
+        if(plan.settings.allowModelOnImport)void (async()=>{for(const id of result.ids)await workspace.enrichImported(id,plan);})().catch(()=>{});
+        return json(res,201,{imported:result.imported});
       }
       if (path === '/api/run' && method === 'POST') {
         const input = await readJson(req);
@@ -247,7 +269,9 @@ export function createServer({
             workspace.deleteSession(id);
             return res.writeHead(204).end();
           }
-          return json(res,200,session.sort((a,b) => a.createdAt.localeCompare(b.createdAt)));
+          const ordered=session.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+          const enriched=await Promise.all(ordered.map(async run=>({...run,sources:await fileKnowledge.evidenceContexts(run.sources).catch(()=>run.sources||[])})));
+          return json(res,200,enriched);
         }
         const sessions = new Map();
         for (const run of [...runs].reverse()) {
@@ -321,7 +345,8 @@ export function createServer({
         if ((!resourceId && method==='POST') || (resourceId && method==='PUT')) {
           const input=await readJson(req);
           if(resource==='knowledge')knowledgeManagement.validateFolder(input?.folderId);
-          return json(res,resourceId?200:201,resourceId?workspace.update(resource,resourceId,input):workspace.create(resource,input));
+          const item=resourceId?workspace.update(resource,resourceId,input):workspace.create(resource,input);
+          return json(res,resourceId?200:201,!resourceId&&resource==='knowledge'?await workspace.enrichImported(item.id):item);
         }
         if (resourceId && method==='DELETE') {
           if (resource==='workflows' && store.list().some(agent=>agent.workflowId===resourceId)) throw new HttpError(409,'此工作流仍被智能体使用，请先更换智能体的工作流。');

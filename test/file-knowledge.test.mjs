@@ -52,6 +52,9 @@ test('local file upload indexes a draft, publishes it by scope and preserves the
   assert.equal((await request(document,'PUT',{enabled:true})).status,200);
   const answer = await run('计算机学院');
   assert(answer.sources.some(item => item.documentId === id && item.engine === 'lancedb'));
+  const context=answer.sources.find(item=>item.documentId===id);
+  assert.ok(context.contextPassages?.some(part=>part.excerpt.includes('提交成绩单')));
+  assert.equal(context.contextComplete,true);
   assert(answer.sources.every(item => item.documentId !== id || !('fileUrl' in item)));
   assert.match(answer.answer,/成绩单/);
   assert(!answer.answer.includes('以下内容仅供参考'));
@@ -129,4 +132,22 @@ test('a campus exam file remains retrievable among many uploaded notices', {time
   assert.ok(answer.sources.some(source=>source.documentId===target));
   assert.match(answer.answer,/校医院/);
   assert.ok(!answer.webSearch);
+});
+
+
+test('引用上下文直接使用加工后的短文档完整索引，不因分块数超过8而漏正文',async t=>{
+  const {mkdir,writeFile}=await import('node:fs/promises');
+  const {connect}=await import('@lancedb/lancedb');
+  const {createFileKnowledge}=await import('../lib/file-knowledge.mjs');
+  const directory=await mkdtemp(join(tmpdir(),'counselor-context-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const root=join(directory,'file-knowledge');await mkdir(root,{recursive:true});
+  const doc={id:'pdf',revision:'v1',enabled:true,title:'评定细则',filename:'细则.pdf',processing:{run:'DONE',chunkCount:21}};
+  await writeFile(join(root,'manifest.json'),JSON.stringify([doc]));
+  const db=await connect(join(root,'lancedb'));const rows=Array.from({length:21},(_,ordinal)=>({document_id:'pdf',revision:'v1',ordinal,page:Math.floor(ordinal/2)+1,kind:'text',content:'加工后的原文片段 '+ordinal,vector:[0.1,0.2]}));
+  await db.createTable('passages',rows);
+  const library=createFileKnowledge({directory});
+  const [context]=await library.evidenceContexts([{documentId:'pdf',revision:'v1',ordinal:1,excerpt:'截断片段'}]);
+  assert.equal(context.contextComplete,true);assert.equal(context.contextPassages.length,21);assert.deepEqual(context.contextPassages.map(p=>p.excerpt),rows.map(r=>r.content));
+  const [historical]=await library.evidenceContexts([{documentId:'pdf',revision:'v0',ordinal:1,excerpt:'旧版原文'}]);assert.equal(historical.contextPassages,undefined);assert.equal(historical.excerpt,'旧版原文');
 });
