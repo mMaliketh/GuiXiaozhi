@@ -460,7 +460,7 @@ export function renderKnowledgeManager(ui) {
     clearTimeout(pollTimer);
     const version=++requestVersion;
     try {
-      const incoming=await api('knowledge-management');
+      const incoming=await api('knowledge-management?compact=1');
       if(disposed||version!==requestVersion)return;
       data=incoming;
       descendantCache.clear();

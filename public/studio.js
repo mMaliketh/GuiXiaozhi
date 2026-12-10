@@ -282,7 +282,7 @@ managementGroup.addEventListener('keydown',event=>{
 managementGroup.addEventListener('focusout',event=>{if(!managementGroup.contains(event.relatedTarget))setManagementMenu(false);});
 window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
 async function reloadData() {
-  const [providers, agents, workspace,fileKnowledge,governance] = await Promise.all([api('providers'), api('agents'), api('workspace'),api('file-knowledge/status'),api('governance-config')]);
+  const {providers,agents,workspace,fileKnowledge,governance}=await api('bootstrap','GET',undefined,AbortSignal.timeout(20000));
   state = { providers, agents, workspace,fileKnowledge,governance };
   if (!agentDraft) {
     const selected = agents.find(a => a.id === 'counselor') || agents[0];

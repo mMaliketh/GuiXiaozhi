@@ -67,6 +67,12 @@ function reviewedSource(topic, materials) {
   }
 }
 
+// Bootstrap needs actual records only when a source can support a homepage
+// recommendation. Other published records are represented by their scope.
+export function isReviewedHomeSource(item) {
+  return reviewedTopics.some(topic => reviewedSource(topic,[item]) === item);
+}
+
 export function eligibleHomeMaterials(knowledge, fileStatus, profile, workspaceSchool, now = new Date()) {
   const today = new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
   const files = fileStatus?.configured ? fileStatus.publishedScopes || [] : [];

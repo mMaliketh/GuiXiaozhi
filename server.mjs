@@ -14,6 +14,8 @@ import {createWebsiteImporter} from './lib/website-import.mjs';
 import {createKnowledgeManagement} from './lib/knowledge-management.mjs';
 import {createGovernanceJobs} from './lib/knowledge-governance-jobs.mjs';
 import {createGovernanceConfig} from './lib/governance-config.mjs';
+import {gzipSync} from 'node:zlib';
+import {compactFileStatus,compactWorkspace,compactManagement} from './lib/bootstrap.mjs';
 
 const atProject = path => fileURLToPath(new URL(path, import.meta.url));
 const assets = new Map([
@@ -61,9 +63,18 @@ const rules = {
   'X-Content-Type-Options': 'nosniff',
 };
 
+function acceptsGzip(request) {
+  const encodings=String(request?.headers['accept-encoding']||'').toLowerCase().split(',').map(value=>value.trim().split(';').map(part=>part.trim()));
+  const gzip=encodings.find(([name])=>name==='gzip')||encodings.find(([name])=>name==='*');
+  return Boolean(gzip)&&!gzip.slice(1).some(option=>/^q\s*=\s*0(?:\.0*)?$/.test(option));
+}
+function sendBuffer(res,status,type,buffer,{head=false}={}){
+  const compressible=/^(?:text\/|application\/json)/i.test(type),headers={'Content-Type':type};
+  if(compressible){headers.Vary='Accept-Encoding';if(buffer.length>=1024&&acceptsGzip(res.req)){const compressed=gzipSync(buffer,{level:4});if(compressed.length<buffer.length){buffer=compressed;headers['Content-Encoding']='gzip';}}}
+  headers['Content-Length']=buffer.length;res.writeHead(status,headers);return res.end(head?undefined:buffer);
+}
 function json(res, status, payload) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify(payload));
+  return sendBuffer(res,status,'application/json; charset=utf-8',Buffer.from(JSON.stringify(payload),'utf8'));
 }
 
 async function readJson(req) {
@@ -139,16 +150,15 @@ export function createServer({
       const docName=path.startsWith('/docs/')?path.slice('/docs/'.length):'';
       if (docs.has(docName) && (method==='GET' || method==='HEAD')) {
         const content=await readFile(atProject('./docs/'+docName));
-        res.writeHead(200,{'Content-Type':docs.get(docName),'Content-Length':content.length});
-        return res.end(method==='HEAD'?undefined:content);
+        return sendBuffer(res,200,docs.get(docName),content,{head:method==='HEAD'});
       }
       const asset = assets.get(path);
       if (asset && (method === 'GET' || method === 'HEAD')) {
         const content = await readFile(atProject('./public/' + asset[0]));
-        res.writeHead(200, { 'Content-Type': asset[1], 'Content-Length': content.length });
-        return res.end(method === 'HEAD' ? undefined : content);
+        return sendBuffer(res,200,asset[1],content,{head:method==='HEAD'});
       }
       if (path === '/api/providers' && method === 'GET') return json(res, 200, gateway.providers);
+      if (path === '/api/bootstrap' && method === 'GET') return json(res,200,{providers:gateway.providers,agents:store.list(),workspace:compactWorkspace(workspace.snapshot()),fileKnowledge:compactFileStatus(fileKnowledge.status()),governance:governanceConfig.snapshot()});
       if (path === '/api/providers/reload' && method === 'POST') {
         await readJson(req);
         return json(res,200,connections.reload());
@@ -164,7 +174,7 @@ export function createServer({
       const configRoute=path.match(/^\/api\/governance-config\/(agents|workflows)(?:\/([a-zA-Z0-9-]+))?$/);
       if(configRoute){const [,resource,id]=configRoute;if(!id&&method==='POST')return json(res,201,governanceConfig.upsert(resource,null,await readJson(req)));if(id&&method==='PUT')return json(res,200,governanceConfig.upsert(resource,id,await readJson(req)));if(id&&method==='DELETE')return json(res,200,governanceConfig.remove(resource,id));}
       if (path === '/api/workspace' && method === 'GET') return json(res,200,workspace.snapshot());
-      if (path === '/api/knowledge-management' && method === 'GET') return json(res,200,governanceJobs.overview(knowledgeManagement.snapshot()));
+      if (path === '/api/knowledge-management' && method === 'GET') {const data=governanceJobs.overview(knowledgeManagement.snapshot());return json(res,200,searchParams.get('compact')==='1'?compactManagement(data):data);}
       if(path==='/api/knowledge-governance/jobs'){
         if(method==='POST')return json(res,202,governanceJobs.start(await readJson(req)));
         if(method==='GET')return json(res,200,governanceJobs.latest());
